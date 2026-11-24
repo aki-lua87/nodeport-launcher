@@ -64,6 +64,21 @@ WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端
 - フォルダ長押し → 名前変更・削除
 - 戻る → シート/メニュー/フォルダを閉じる → 概要へ
 
+## デザインの切り戻し（Git タグ）
+
+節目のデザインごとに `design/...` タグを打っています。
+
+```powershell
+git tag -l "design/*"
+```
+
+```powershell
+git switch -c try-mint design/mint-v1
+```
+
+上のように、タグからブランチを切ると、その時点の状態でビルドできます（`main` に戻るには `git switch main`）。
+テーマ（MINT / CYBER）はアプリ内の 設定 → テーマ でも切り替えられます。
+
 ## ロードマップ
 
 1. ✅ 殻・WebView・アプリ一覧/起動・端末情報・ルートメニュー・脱出経路

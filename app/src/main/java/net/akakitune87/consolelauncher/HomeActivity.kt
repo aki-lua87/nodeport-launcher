@@ -19,6 +19,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -84,6 +85,8 @@ class HomeActivity : Activity() {
         bridge = LauncherBridge(this)
         createWebView()
         addSafeTab()
+        // 前回のテーマで下地色を先に合わせ、起動時のチラつきを防ぐ
+        applyTheme(getSharedPreferences("console", MODE_PRIVATE).getBoolean("dark", true))
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val d = resources.displayMetrics.density
@@ -194,8 +197,9 @@ class HomeActivity : Activity() {
             text = "SAFE"
             textSize = 9f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setTextColor(Color.argb(150, 20, 30, 30))
-            setBackgroundColor(Color.argb(40, 0, 0, 0))
+            // 明るい背景でも暗い背景でも読める中間色
+            setTextColor(Color.argb(190, 120, 150, 145))
+            setBackgroundColor(Color.argb(60, 128, 128, 128))
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(3), dp(6), dp(3))
             isLongClickable = true
@@ -233,6 +237,17 @@ class HomeActivity : Activity() {
     }
 
     fun reloadUi() = main.post { createWebView() }
+
+    fun applyTheme(dark: Boolean) = main.post {
+        val bg = if (dark) Color.rgb(0x02, 0x0B, 0x0B) else Color.rgb(0xD9, 0xE8, 0xE2)
+        root.setBackgroundColor(bg)
+        web?.setBackgroundColor(bg)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
+        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        getSharedPreferences("console", MODE_PRIVATE).edit().putBoolean("dark", dark).apply()
+    }
 
     fun haptic(kind: String) = main.post {
         val c = when (kind) {

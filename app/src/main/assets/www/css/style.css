@@ -467,3 +467,105 @@ body.launching #app { animation: launchOut .28s ease-in forwards; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* =====================================================================
+   THEME: CYBER — 深い緑黒の電脳空間。トークンを差し替え、残りは個別に上書き
+   ===================================================================== */
+html[data-theme="cyber"] {
+  --ink: #8ff7e6;
+  --ink2: #5fd9c6;
+  --paper: #061615;
+  --paper-a: rgba(4, 20, 19, .76);
+  --mint: #0f4a42;
+  --mint2: #34d6bd;
+  --mintL: #08241f;
+  --red: #ff3d5a;
+  --muted: #4f8f86;
+  --line: rgba(143, 247, 230, .42);
+  --cyan: #3cf2d6;
+  --hi: #e8fffb;
+  --edge: inset 0 0 0 1px rgba(143, 247, 230, .32);
+  --glow: 0 0 10px rgba(60, 242, 214, .55);
+  --f-big: 'Oxanium', 'Anton', sans-serif;
+  --f-cond: 'Chakra Petch', 'Barlow Condensed', sans-serif;
+}
+html[data-theme="cyber"] body { background: #020b0b; color: var(--ink); }
+html[data-theme="cyber"] #bg.fallback { background: radial-gradient(circle at 50% 30%, #0d3a35, #020b0b 70%); }
+
+[data-theme="cyber"] .panel { box-shadow: var(--edge); }
+[data-theme="cyber"] .shadowed::before { opacity: .3; }
+[data-theme="cyber"] #hud { opacity: .42; }
+[data-theme="cyber"] #hud .core { stroke: var(--red); opacity: .9; }
+
+/* ヘッダー */
+[data-theme="cyber"] .root-tab { box-shadow: var(--edge); }
+[data-theme="cyber"] .root-tab .logo { color: var(--hi); text-shadow: var(--glow); letter-spacing: .06em; font-size: clamp(15px, 4.8vw, 20px); }
+[data-theme="cyber"] .datebox .date { box-shadow: var(--edge); }
+[data-theme="cyber"] .datebox .md { font-size: clamp(24px, 7.6vw, 32px); letter-spacing: -.02em; color: var(--hi); text-shadow: var(--glow); }
+[data-theme="cyber"] .datebox .y { font-size: clamp(12px, 3.8vw, 16px); }
+[data-theme="cyber"] .datebox .time { color: var(--mint2); }
+
+/* タイトル */
+[data-theme="cyber"] #title .bignum { font-size: 72px; letter-spacing: -.02em; -webkit-text-stroke: 1.5px var(--ink); filter: drop-shadow(0 0 6px rgba(60, 242, 214, .55)); }
+[data-theme="cyber"] #title .tag { letter-spacing: .2em; }
+[data-theme="cyber"] #title h1 { color: var(--hi); text-shadow: 0 0 14px rgba(60, 242, 214, .45); }
+[data-theme="cyber"] #title h1::after { background: linear-gradient(90deg, transparent, var(--cyan) 12%, var(--cyan) 70%, transparent); height: 1px; opacity: .7; }
+[data-theme="cyber"] .pager i { background: rgba(143, 247, 230, .18); }
+[data-theme="cyber"] .pager i.on { background: var(--ink); box-shadow: var(--glow); }
+
+/* タイル */
+[data-theme="cyber"] .tile .v { font-size: 34px; color: var(--hi); text-shadow: var(--glow); }
+[data-theme="cyber"] .tile .meter { background: rgba(143, 247, 230, .12); }
+[data-theme="cyber"] .tile .meter i { box-shadow: var(--glow); }
+[data-theme="cyber"] .tile.dark { background: rgba(60, 242, 214, .13); color: var(--ink); }
+[data-theme="cyber"] .tile.dark .k, [data-theme="cyber"] .tile.dark .v small { color: var(--mint2); }
+[data-theme="cyber"] .tile.dark .meter i { background: var(--cyan); }
+[data-theme="cyber"] .ico-btn img { background: rgba(143, 247, 230, .08); }
+[data-theme="cyber"] .future { background: rgba(4, 20, 19, .55); }
+
+/* 行リスト */
+[data-theme="cyber"] .row .lab { background: rgba(60, 242, 214, .14); color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+[data-theme="cyber"] .row .lab small { color: var(--mint2); }
+[data-theme="cyber"] .row .body { background: rgba(4, 20, 19, .74); border-color: rgba(143, 247, 230, .3); box-shadow: none; }
+[data-theme="cyber"] .row:nth-child(3n+1) .body { background: linear-gradient(90deg, rgba(15, 74, 66, .85), rgba(8, 36, 31, .7)); }
+[data-theme="cyber"] .row .body .name { color: var(--hi); }
+[data-theme="cyber"] .row:active .body { background: var(--ink); color: var(--paper); }
+[data-theme="cyber"] .row:active .body .name { color: var(--paper); }
+[data-theme="cyber"] .row.danger .lab { background: var(--red); color: #fff; box-shadow: none; }
+
+[data-theme="cyber"] .search input { background: rgba(4, 20, 19, .85); color: var(--hi); border-color: var(--line); }
+[data-theme="cyber"] .search input:focus { box-shadow: var(--glow); }
+[data-theme="cyber"] .filters button { border-color: var(--line); }
+
+/* フォルダ */
+[data-theme="cyber"] .fcard .num { background: rgba(4, 20, 19, .85); border-color: var(--line); color: var(--hi); text-shadow: var(--glow); }
+[data-theme="cyber"] .fcard .inner { border-color: var(--line); }
+[data-theme="cyber"] .fcard .name { color: var(--hi); }
+[data-theme="cyber"] .fgrid, [data-theme="cyber"] .btn-line { border-color: var(--line); }
+
+/* 端末 */
+[data-theme="cyber"] .lane .bar { background: rgba(143, 247, 230, .12); }
+[data-theme="cyber"] .lane .bar i { box-shadow: var(--glow); }
+[data-theme="cyber"] .spec th { background: rgba(60, 242, 214, .14); color: var(--ink); border-bottom-color: rgba(143, 247, 230, .15); }
+[data-theme="cyber"] .spec td { border-bottom-color: rgba(143, 247, 230, .15); color: var(--hi); }
+[data-theme="cyber"] .opt, [data-theme="cyber"] .seg { border-color: var(--line); }
+[data-theme="cyber"] .opt b { color: var(--hi); }
+
+/* フッター */
+[data-theme="cyber"] #dock { background: rgba(2, 14, 13, .86); box-shadow: var(--edge); }
+[data-theme="cyber"] #dock .ico-btn span { color: var(--mint2); }
+
+/* メニュー・シート */
+[data-theme="cyber"] #scrim, [data-theme="cyber"] #sheet { background: rgba(0, 6, 6, .55); }
+[data-theme="cyber"] #rootMenu { background: rgba(2, 13, 13, .95); box-shadow: 4px 0 24px rgba(60, 242, 214, .25); }
+[data-theme="cyber"] #rmItems button { color: var(--ink); font-size: 26px; }
+[data-theme="cyber"] #rmItems li.on button { background: var(--ink); color: var(--paper); }
+[data-theme="cyber"] #rmItems li.on .n { color: var(--paper); }
+[data-theme="cyber"] .rm-last { background: var(--mint); color: var(--hi); box-shadow: var(--glow); border-color: var(--line); }
+[data-theme="cyber"] .esc { background: var(--paper-a); border-color: var(--line); }
+[data-theme="cyber"] .esc.red { background: var(--red); border-color: var(--red); box-shadow: 0 0 14px rgba(255, 61, 90, .55); }
+[data-theme="cyber"] .sheet-card { background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 0 30px rgba(60, 242, 214, .25); }
+[data-theme="cyber"] .sheet-head { background: rgba(60, 242, 214, .12); color: var(--hi); }
+[data-theme="cyber"] #shBody .act { background: var(--paper-a); border-color: var(--line); color: var(--hi); }
+[data-theme="cyber"] #shBody input { background: rgba(4, 20, 19, .85); color: var(--hi); border-color: var(--line); }
+[data-theme="cyber"] #toast { box-shadow: var(--glow); }

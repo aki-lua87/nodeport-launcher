@@ -138,6 +138,10 @@ class LauncherBridge(private val act: HomeActivity) {
     @JavascriptInterface
     fun haptic(kind: String) { act.haptic(kind) }
 
+    /** "cyber"(ダーク) / "mint"(ライト) に合わせてシステムバーと下地色を切り替え */
+    @JavascriptInterface
+    fun setTheme(name: String) { act.applyTheme(name == "cyber") }
+
     @JavascriptInterface
     fun log(msg: String) { Log.i(HomeActivity.TAG, "[ui] $msg") }
 

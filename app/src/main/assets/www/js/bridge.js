@@ -97,6 +97,8 @@
     reload() { IS_NATIVE ? NB.reload() : location.reload(); },
 
     ready() { IS_NATIVE && NB.ready(); },
+    // ステータスバー/ナビバーのアイコン色と下地色をテーマに合わせる
+    setTheme(name) { IS_NATIVE && NB.setTheme && NB.setTheme(name); },
     haptic(kind = 'tick') { IS_NATIVE ? NB.haptic(kind) : (navigator.vibrate && navigator.vibrate(kind === 'long' ? 30 : 6)); },
     log(m) { IS_NATIVE ? NB.log(String(m)) : console.log('[ui]', m); },
 

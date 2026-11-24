@@ -12,6 +12,18 @@ uniform float uTime;
 uniform vec2 uTouch;      // 0..1, タッチ位置（波紋の中心）
 uniform float uPulse;     // タッチ直後 1 → 0
 uniform float uHeat;      // 赤い発光の強さ
+uniform float uTheme;     // 0 = MINT, 1 = CYBER
+
+// 六角グリッド: xy = セル内座標, zw = セルID
+vec4 hexCoords(vec2 p){
+  const vec2 r = vec2(1., 1.7320508);
+  vec2 h = r * .5;
+  vec2 a = mod(p, r) - h;
+  vec2 b = mod(p - h, r) - h;
+  vec2 gv = dot(a,a) < dot(b,b) ? a : b;
+  return vec4(gv, p - gv);
+}
+float hexDist(vec2 p){ p = abs(p); return max(dot(p, normalize(vec2(1., 1.7320508))), p.x); }
 
 float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
 float noise(vec2 p){
@@ -67,6 +79,40 @@ void main(){
   float heat = exp(-hd*hd*110.) * (.45 + .55*fbm(p*2.5 + t*4.)) * uHeat;
   col = mix(col, vec3(.92,.42,.34), clamp(heat*.75,0.,1.) * (1.-chrome*.7));
 
+  // ---------------- CYBER: 深い緑黒の流体 + 遠近のついた六角ネットワーク ----------------
+  if (uTheme > .001) {
+    vec3 deep = vec3(.006,.035,.034);
+    vec3 teal = vec3(.025,.17,.155);
+    vec3 cy   = vec3(.24,.95,.84);
+    vec3 cc = mix(deep, teal, smoothstep(.35,.95,f) * .85);
+    cc += cy * chrome * .07;
+    cc = mix(cc, deep*.4, crease * .7);
+    cc += vec3(1.,.22,.34) * heat * .45;
+
+    // 奥に向かって細かくなる六角ネット（手前へ流れてくる）
+    float persp = 1. / (1.4 - uv.y * .8);
+    vec2 hp = vec2((uv.x - .5) * asp * persp, persp + uTime * .05) * 8.;
+    vec4 hx = hexCoords(hp);
+    float hxd = hexDist(hx.xy);
+    float cid = hash(hx.zw);
+    float lineW = .03 * persp;
+    float edge = 1. - smoothstep(0., lineW, .5 - hxd);
+    // 配線を流れるパルス
+    float wave = fract(hx.w * .06 - uTime * .22 + cid * .35);
+    float pulse = smoothstep(.92, 1., wave);
+    // 明滅するノード / アクティブセル
+    float act = step(.9, cid) * (.5 + .5 * sin(uTime * 2.3 + cid * 50.));
+    float node = (1. - smoothstep(.02, .1, length(hx.xy))) * step(.72, cid);
+    float fill = (1. - hxd * 2.) * act;
+    float netFade = smoothstep(0., .25, uv.y) * (1. - .75 * smoothstep(.6, 1., uv.y));
+    float net = edge * (.16 + pulse * 1.1 + act * .5) + node * (.5 + .5 * act) + fill * .12;
+    cc += cy * net * netFade * .55;
+    // タッチ波紋をシアンの環に
+    cc += cy * uPulse * .5 * smoothstep(.04, 0., abs(td - (1. - uPulse) * 1.6));
+
+    col = mix(col, cc, uTheme);
+  }
+
   // ビネット + 走査線
   col *= 1. - .25*pow(length(uv-.5)*1.3, 2.);
   col *= .97 + .03*sin(gl_FragCoord.y*1.6);
@@ -79,6 +125,12 @@ void main(){
     canvas: null, gl: null, prog: null, u: {},
     running: false, last: 0, t0: performance.now(), pausedAt: 0, pauseTotal: 0,
     touch: [0.5, 0.6], pulse: 0, heat: 1,
+    theme: 1, themeTarget: 1,
+
+    setTheme(name) {
+      this.themeTarget = name === 'cyber' ? 1 : 0;
+      if (!this.running) { this.theme = this.themeTarget; this.drawOnce(); }
+    },
 
     init(canvas) {
       this.canvas = canvas;
@@ -101,7 +153,7 @@ void main(){
       const loc = gl.getAttribLocation(pr, 'p');
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      for (const n of ['uRes', 'uTime', 'uTouch', 'uPulse', 'uHeat']) this.u[n] = gl.getUniformLocation(pr, n);
+      for (const n of ['uRes', 'uTime', 'uTouch', 'uPulse', 'uHeat', 'uTheme']) this.u[n] = gl.getUniformLocation(pr, n);
 
       addEventListener('resize', () => this.resize());
       addEventListener('pointerdown', (e) => {
@@ -146,6 +198,9 @@ void main(){
       gl.uniform2f(this.u.uTouch, this.touch[0], this.touch[1]);
       gl.uniform1f(this.u.uPulse, this.pulse);
       gl.uniform1f(this.u.uHeat, this.heat);
+      this.theme += (this.themeTarget - this.theme) * 0.08;
+      if (Math.abs(this.themeTarget - this.theme) < 0.002) this.theme = this.themeTarget;
+      gl.uniform1f(this.u.uTheme, this.theme);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     drawOnce() { if (this.gl) this.draw(performance.now()); },

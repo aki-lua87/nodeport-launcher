@@ -21,8 +21,16 @@
     folders: [], dock: [], recent: [],
     filter: 'ALL', query: '', openFolder: null,
     device: null, events: [],
-    fx: 'mid', haptics: true,
+    fx: 'mid', haptics: true, theme: 'cyber',
   };
+
+  function applyTheme(name, { animate } = {}) {
+    S.theme = name;
+    document.documentElement.dataset.theme = name;
+    BG.setTheme(name);
+    Bridge.setTheme(name);
+    if (animate) playWarp(1);
+  }
 
   // ---------------------------------------------------------------- 永続化
   function load() {
@@ -31,6 +39,7 @@
     S.recent = Bridge.getPref('recent', []);
     S.fx = Bridge.getPref('fx', 'mid');
     S.haptics = Bridge.getPref('haptics', true);
+    S.theme = Bridge.getPref('theme', 'cyber');
   }
   const save = (k) => Bridge.setPref(k, S[k]);
 
@@ -454,6 +463,9 @@
     ];
     el.innerHTML = `
       <div class="sec-h">LAUNCHER <small>このランチャー</small></div>
+      <div class="opt"><div><b>テーマ</b><small>見た目の切り替え</small></div>
+        <div class="seg" id="thSeg">${['mint', 'cyber'].map((t) => `<button data-t="${t}" class="${S.theme === t ? 'on' : ''}">${t.toUpperCase()}</button>`).join('')}</div></div>
+      <div style="height:6px"></div>
       <div class="opt"><div><b>背景エフェクト</b><small>LOW ほど電池にやさしい</small></div>
         <div class="seg" id="fxSeg">${['high', 'mid', 'low', 'off'].map((q) => `<button data-q="${q}" class="${S.fx === q ? 'on' : ''}">${q.toUpperCase()}</button>`).join('')}</div></div>
       <div style="height:6px"></div>
@@ -479,6 +491,11 @@
     el.querySelectorAll('#fxSeg button').forEach((b) => b.onclick = () => {
       S.fx = b.dataset.q; save('fx'); BG.setQuality(S.fx); haptic(); logEv('FX', S.fx.toUpperCase());
       el.querySelectorAll('#fxSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    });
+    el.querySelectorAll('#thSeg button').forEach((b) => b.onclick = () => {
+      if (b.dataset.t === S.theme) return;
+      applyTheme(b.dataset.t, { animate: true }); save('theme'); haptic('confirm'); logEv('THEME', S.theme.toUpperCase());
+      el.querySelectorAll('#thSeg button').forEach((x) => x.classList.toggle('on', x === b));
     });
     el.querySelectorAll('#hpSeg button').forEach((b) => b.onclick = () => {
       S.haptics = b.dataset.v === '1'; save('haptics'); haptic();
@@ -574,7 +591,8 @@
       const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
       edge = sx < 22; onTop = !!e.target.closest('#top');
       // 横スクロールする部品の上では画面切り替えしない
-      blocked = !!e.target.closest('.strip, .filters, .seg, input, #rootMenu, #sheet');
+      const hs = e.target.closest('.strip, .filters');
+      blocked = !!e.target.closest('.seg, input, #rootMenu, #sheet') || (!!hs && hs.scrollWidth > hs.clientWidth + 2);
       mode = null; drag = 0;
     }, { passive: true });
 
@@ -669,7 +687,9 @@
     load();
     buildTicks();
     BG.quality = S.fx;
+    BG.theme = BG.themeTarget = S.theme === 'cyber' ? 1 : 0;
     BG.init($('#bg'));
+    applyTheme(S.theme);
     bindNative();
     bindGestures();
 
