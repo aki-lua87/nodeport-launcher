@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow+Condensed:ital,wght@1,600;1,800&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Shippori+Mincho+B1:wght@600;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="bg"></canvas>
+
+<!-- 背景の HUD（回転リング・曲線テキスト・照準） -->
+<svg id="hud" viewBox="-500 -500 1000 1000" aria-hidden="true">
+  <defs>
+    <path id="ringText" d="M 0,-380 a 380,380 0 1,1 -0.1,0"/>
+    <path id="ringText2" d="M 0,-250 a 250,250 0 1,0 0.1,0"/>
+  </defs>
+  <g class="r r1">
+    <circle r="430" class="thin"/>
+    <circle r="415" class="dash"/>
+    <g id="ticks"></g>
+  </g>
+  <g class="r r2">
+    <text class="curve"><textPath href="#ringText">MEMORY · TRAJECTORY · SESSIONS · CONSOLE · OVERVIEW · METRICS · </textPath></text>
+  </g>
+  <g class="r r3">
+    <circle r="300" class="thin"/>
+    <circle r="290" class="arc" pathLength="100"/>
+    <text class="curve small"><textPath href="#ringText2">01 LINK · 02 APPS · 03 STACK · 04 DEVICE · 05 CONFIG ·</textPath></text>
+  </g>
+  <g class="r r4">
+    <circle r="180" class="thin"/>
+    <circle r="168" class="dash2"/>
+    <circle r="40" class="core"/>
+    <circle r="12" class="dot"/>
+  </g>
+  <g class="cross">
+    <path d="M-470 0h60M410 0h60M0 -470v60M0 410v60"/>
+  </g>
+</svg>
+<div id="brackets" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<div id="app">
+  <header id="top">
+    <button id="rootBtn" class="root-tab" aria-label="ルートメニュー">
+      <span class="logo">CONSOLE</span>
+      <span class="chip ink">ONLINE</span>
+      <span class="burger"><i></i><i></i><i></i></span>
+    </button>
+    <div class="datebox" id="datebox">
+      <div class="date"><span class="y" id="dY">2026</span><span class="sl">/</span><span class="md" id="dMD">11/25</span><span class="dow" id="dW">WED</span></div>
+      <div class="time" id="dT">00:00:00</div>
+      <div class="meta"><span>BAT <b id="mBat">--</b></span><span>APPS <b id="mApps">--</b></span></div>
+    </div>
+  </header>
+
+  <section id="title">
+    <div class="bignum" id="tNum">01</div>
+    <div class="tcol">
+      <div class="tag" id="tTag">OVERVIEW</div>
+      <h1 id="tJp">概要</h1>
+      <p class="sub" id="tSub">SCREEN 01 / 05</p>
+      <div class="pager" id="pager"></div>
+    </div>
+  </section>
+
+  <div id="stage">
+    <main id="screen"></main>
+    <!-- 画面切り替え時の電脳演出レイヤー -->
+    <div id="warp" aria-hidden="true"><div class="grid"></div><div class="scan"></div><div class="code" id="warpCode"></div></div>
+  </div>
+
+  <footer id="foot">
+    <div class="ticker"><span class="bar"></span><span id="tick">BOOT</span></div>
+    <div id="dock"></div>
+  </footer>
+</div>
+
+<!-- ルートメニュー（左上から展開） -->
+<div id="scrim"></div>
+<nav id="rootMenu" aria-label="ルートメニュー">
+  <div class="rm-head"><span class="logo">CONSOLE</span><span class="chip ink">ONLINE</span></div>
+  <ul id="rmItems"></ul>
+
+  <div class="rm-block">
+    <div class="rm-h"><b>ONLINE</b><span class="chip ink">稼働中</span></div>
+    <dl id="rmOnline"></dl>
+    <div class="rm-last" id="rmLast">LAST — none</div>
+  </div>
+
+  <div class="rm-block">
+    <div class="rm-h small"><b>EVENTS</b><span>LIVE</span></div>
+    <ol id="rmEvents"></ol>
+  </div>
+
+  <div class="rm-block">
+    <div class="rm-h small"><b>LANES</b><span>LOAD</span></div>
+    <div id="rmLanes"></div>
+  </div>
+
+  <!-- 脱出経路: ルート上に常設 -->
+  <div class="rm-escape">
+    <button id="escStock" class="esc red">⏻ RETURN TO STOCK LAUNCHER<small>普段のランチャーに戻す</small></button>
+    <div class="esc-row">
+      <button id="escHome" class="esc">HOME APP 設定</button>
+      <button id="escReload" class="esc">RELOAD UI</button>
+    </div>
+  </div>
+</nav>
+
+<!-- アクションシート -->
+<div id="sheet" class="hidden">
+  <div class="sheet-card">
+    <div class="sheet-head"><img id="shIcon" alt=""><div><b id="shTitle"></b><small id="shSub"></small></div></div>
+    <div id="shBody"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="js/bridge.js"></script>
+<script src="js/bg.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
