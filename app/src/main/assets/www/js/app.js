@@ -290,7 +290,8 @@
     $('#stage').insertBefore(page, $('#links'));
     S.screen = id; S.page = page;
     document.body.dataset.screen = id;
-    renderInto(page, id);
+    // 遷移時は旧画面が沈みきってから部品を出す
+    renderInto(page, id, { delay: animate ? 280 : 160 });
 
     if (old) {
       if (animate) {
@@ -326,11 +327,11 @@
     sc.scrollTop = st;
   }
 
-  function renderInto(page, id, { quiet } = {}) {
+  function renderInto(page, id, { quiet, delay = 160 } = {}) {
     page.innerHTML = '';
     ({ overview: pOverview, apps: pApps, device: pDevice, settings: pSettings, folders: pFolders, folder: pFolder })[id](page);
     if (!quiet) {
-      page.querySelectorAll('.stg').forEach((c, i) => (c.style.animationDelay = `${160 + Math.min(i, 14) * 30}ms`));
+      page.querySelectorAll('.stg').forEach((c, i) => (c.style.animationDelay = `${delay + Math.min(i, 14) * 36}ms`));
     } else page.querySelectorAll('.stg').forEach((c) => (c.style.animation = 'none'));
   }
 
@@ -770,7 +771,15 @@
         const menuOpen = document.body.classList.contains('menu-open');
         if (!edge && !blocked && !menuOpen && !sheetOpen() && S.page) {
           const [fx, fy] = dir8(dx, dy);
-          const nb = neighbor(S.screen, -fx, -fy);   // 指と逆方向へカメラが進む
+          let cx = -fx, cy = -fy;                     // 指と逆方向へカメラが進む
+          let nb = neighbor(S.screen, cx, cy);
+          if (!nb && cy === 0) {
+            // 横スワイプは、その側にある斜めのノードへ（指の傾きに近い方を優先）
+            for (const vy of dy < 0 ? [1, -1] : [-1, 1]) {
+              nb = neighbor(S.screen, cx, vy);
+              if (nb) { cy = vy; break; }
+            }
+          }
           if (nb) {
             let ok = true;
             if (fx === 0) { // 縦方向はスクロールと競合するので端にいる時だけ
@@ -779,7 +788,7 @@
                 ok = fy > 0 ? sc.scrollTop <= 0 : sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
               }
             }
-            if (ok) { mode = 'pan'; target = nb; tdir = `${-fx},${-fy}`; hot(tdir); }
+            if (ok) { mode = 'pan'; target = nb; tdir = `${cx},${cy}`; hot(tdir); }
           }
         }
       }

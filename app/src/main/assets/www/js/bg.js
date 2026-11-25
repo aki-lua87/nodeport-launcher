@@ -156,21 +156,27 @@ void main(){
 
   // ---------------- NODE（青） ----------------
   if (wN > .001) {
-    vec3 blue = vec3(.30,.66,1.), accent = vec3(1.,.42,.22);
-    float g = smoothstep(-1.4, 1.6, pc.y * .5 + fbm(pc * .5 + t) * 1.2);
-    vec3 c = mix(vec3(.004,.010,.035), vec3(.012,.045,.13), g);
-    c += vec3(.02,.07,.20) * smoothstep(.5, .95, f) * .7;        // 漂う青い靄
-    c += vec3(.06,.16,.40) * chrome * .12;
-    // 星屑
-    vec2 sg = (p + cam * .6) * 26.;
-    vec2 si = floor(sg);
-    float sh = hash(si);
-    float star = step(.94, sh) * smoothstep(.07, .0, length(fract(sg) - .5 - (hash2(si + 3.) - .5) * .6));
-    c += vec3(.6,.8,1.) * star * (.35 + .65 * (.5 + .5 * sin(uTime * 2. + sh * 70.)));
-    // 遠景・近景の 2 層のノード網（パララックス）
-    c += nodeLayer((p + cam * .7) * 2.6 + vec2(3.7, 1.1), 7., uTime, blue, accent) * .28;
-    c += nodeLayer((p + cam * 1.6) * 1.15, 1., uTime, blue, accent) * .75;
-    c += accent * heat * .35;
+    // CYBER の暗い流体 + 遠近六角ネットを青で。カメラ移動に合わせてネット平面が流れる
+    vec3 blue = vec3(.30,.62,1.), accent = vec3(1.,.42,.22);
+    vec3 deep = vec3(.004,.012,.035), navy = vec3(.018,.065,.17);
+    vec3 c = mix(deep, navy, smoothstep(.35,.95,f) * .8);
+    c += blue * chrome * .05;
+    c = mix(c, deep * .4, crease * .7);
+    c += accent * heat * .3;
+    float persp = 1. / (1.4 - uv.y * .8);
+    vec2 hp = vec2((uv.x - .5) * asp * persp + cam.x * 1.7, persp + uTime * .03 - cam.y * 1.7) * 8.;
+    vec4 hx = hexCoords(hp);
+    float hxd = hexDist(hx.xy);
+    float cid = hash(hx.zw);
+    float edge = 1. - smoothstep(0., .03 * persp, .5 - hxd);
+    float pulse = smoothstep(.92, 1., fract(hx.w * .06 - uTime * .22 + cid * .35));
+    float act = step(.9, cid) * (.5 + .5 * sin(uTime * 2.3 + cid * 50.));
+    float node = (1. - smoothstep(.02, .1, length(hx.xy))) * step(.72, cid);
+    float netFade = smoothstep(0., .25, uv.y) * (1. - .75 * smoothstep(.6, 1., uv.y));
+    float net = edge * (.16 + pulse * 1.1 + act * .5) + node * (.5 + .5 * act) + (1. - hxd * 2.) * act * .12;
+    c += blue * net * netFade * .5;
+    // 遠景にだけ、かすかな円形ノード（NODE の名残）
+    c += nodeLayer((p + cam * .5) * 2.4 + vec2(3.7, 1.1), 7., uTime, blue, accent) * .09;
     col += c * wN;
     accentCol += blue * wN;
   }
@@ -218,7 +224,7 @@ void main(){
         lay += (ring * .3 + dot_ * 1.2) * uScene.w;
       }
     }
-    col += accentCol * lay * dark;
+    col += accentCol * lay * dark * .45;   // UI の可読性優先で控えめに
   }
 
   // ビネット + 走査線

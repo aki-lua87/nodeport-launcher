@@ -804,3 +804,29 @@ html[data-theme="node"] {
   --f-big: 'Oxanium', 'Anton', sans-serif;
   --f-cond: 'Chakra Petch', 'Barlow Condensed', sans-serif;
 }
+
+/* ---- NODE の可読性: 面を濃く、文字に影、ゲージに下地 ---- */
+html[data-theme="node"] { --paper-a: rgba(3, 10, 28, .84); }
+html[data-theme="node"] #hud { opacity: .2; }
+.dark .page { text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
+html[data-theme="node"] .row .body { background: rgba(var(--p-rgb), .88); }
+html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient(90deg, rgba(var(--m-rgb), .94), rgba(var(--ml-rgb), .9)); }
+.dark .g-dial::before {
+  content: ''; position: absolute; inset: 2%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--p-rgb), .94) 60%, rgba(var(--p-rgb), .6) 72%, transparent 74%);
+}
+.dark .spec { background: rgba(var(--p-rgb), .9); }
+
+/* ---- 2 段階遷移: 旧画面は奥へ沈んで消え → 新画面の部品が進行方向から組み上がる ---- */
+.page.cam-out { animation: sinkOut .3s cubic-bezier(.4, 0, .6, 1) forwards; }
+@keyframes sinkOut {
+  0% { transform: translate(var(--fx, 0), var(--fy, 0)); opacity: 1; filter: none; }
+  100% { transform: translate(calc(var(--fx, 0px) * .5), calc(var(--fy, 0px) * .5)) scale(.84); opacity: 0; filter: blur(4px) brightness(.6); }
+}
+.page.cam-in { animation: none; }
+.page.cam-in .stg { animation-name: buildIn; animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .9, .2, 1); }
+@keyframes buildIn {
+  from { opacity: 0; transform: translate(calc(var(--dx) * 46px), calc(var(--dy) * 46px)) scale(.94); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.page.cam-in .orbit .ico-btn { animation-delay: calc(440ms + var(--d, 0ms)); }
