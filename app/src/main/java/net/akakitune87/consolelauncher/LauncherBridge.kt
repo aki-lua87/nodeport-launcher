@@ -76,6 +76,22 @@ class LauncherBridge(private val act: HomeActivity) {
         false
     }
 
+    /** パッケージ名でアプリを起動（インストールされていなければ false） */
+    @JavascriptInterface
+    fun launchPackage(pkg: String): Boolean {
+        val i = pm.getLaunchIntentForPackage(pkg) ?: return false
+        return start(i.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+    }
+
+    @JavascriptInterface
+    fun openAlarms() = start(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))
+
+    @JavascriptInterface
+    fun openCalendarView(): Boolean = start(
+        Intent(Intent.ACTION_VIEW, android.provider.CalendarContract.CONTENT_URI.buildUpon()
+            .appendPath("time").appendPath(System.currentTimeMillis().toString()).build())
+    )
+
     @JavascriptInterface
     fun openAppInfo(pkg: String) = start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
 
@@ -140,7 +156,7 @@ class LauncherBridge(private val act: HomeActivity) {
 
     /** "cyber"(ダーク) / "mint"(ライト) に合わせてシステムバーと下地色を切り替え */
     @JavascriptInterface
-    fun setTheme(name: String) { act.applyTheme(name == "cyber") }
+    fun setTheme(name: String) { act.applyTheme(name) }
 
     @JavascriptInterface
     fun log(msg: String) { Log.i(HomeActivity.TAG, "[ui] $msg") }

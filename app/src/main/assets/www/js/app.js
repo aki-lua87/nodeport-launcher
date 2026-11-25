@@ -1,4 +1,17 @@
-/* Console Launcher — UI 本体（素の JS、ビルド不要） */
+/* Console Launcher — UI 本体（素の JS、ビルド不要）
+ *
+ * 画面は「電脳空間マップ」上のノードとして配置されている。
+ *
+ *            [設定]
+ *                 ↖
+ *                  [端末]       [フォルダ一覧] → ↗ [フォルダの中身]
+ *                       ↖     ↗
+ *                        [概要]
+ *                          ↓
+ *                       [アプリ]
+ *
+ * スワイプは地図を引っ張る操作（指を右下へ → カメラは左上へ）。
+ */
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
@@ -6,31 +19,44 @@
   const pad = (n, w = 2) => String(n).padStart(w, '0');
   const keyOf = (a) => a.pkg + '/' + a.cls;
   const GB = (b) => (b / 1e9).toFixed(b >= 1e11 ? 0 : 1);
+  const clamp01 = (v) => Math.max(0, Math.min(1, v || 0));
 
-  const SCREENS = [
-    { id: 'overview', en: 'OVERVIEW', jp: '概要', sub: 'STATUS · RECENT · LINKS' },
-    { id: 'apps', en: 'APPS', jp: 'アプリ', sub: 'ALL INSTALLED ACTIVITIES' },
-    { id: 'folders', en: 'FOLDERS', jp: 'フォルダ', sub: 'STACKED COLLECTIONS' },
-    { id: 'device', en: 'DEVICE', jp: '端末', sub: 'TELEMETRY · HARDWARE' },
-    { id: 'settings', en: 'SETTINGS', jp: '設定', sub: 'SYSTEM LINKS · LAUNCHER CONFIG' },
-  ];
+  // ---------------------------------------------------------------- ノードマップ
+  const NODES = {
+    overview: { x: 0, y: 0, en: 'OVERVIEW', jp: '概要', path: 'console', parent: null, scene: [0, 0, 0, 0] },
+    apps: { x: 0, y: 1, en: 'APPS', jp: 'アプリ', path: 'console/apps', parent: 'overview', scene: [1, 0, 0, 0] },
+    device: { x: -1, y: -1, en: 'DEVICE', jp: '端末', path: 'console/sys', parent: 'overview', scene: [0, 1, 0, 0] },
+    settings: { x: -2, y: -2, en: 'CONFIG', jp: '設定', path: 'console/sys/config', parent: 'device', scene: [0, 0.25, 1, 0] },
+    folders: { x: 1, y: -1, en: 'STACKS', jp: 'フォルダ', path: 'console/stack', parent: 'overview', scene: [0, 0, 0, 1] },
+    folder: { x: 2, y: -2, en: 'STACK', jp: 'フォルダ', path: 'console/stack/*', parent: 'folders', scene: [0, 0, 0.35, 1] },
+  };
+  const MENU = ['overview', 'apps', 'device', 'settings', 'folders'];
+  const ARROW = { '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗', '-1,0': '←', '1,0': '→', '-1,1': '↙', '0,1': '↓', '1,1': '↘' };
+  const DIRCLS = { '-1,-1': 'nw', '0,-1': 'n', '1,-1': 'ne', '-1,0': 'w', '1,0': 'e', '-1,1': 'sw', '0,1': 's', '1,1': 'se' };
 
   const S = {
-    screen: 'overview',
+    screen: null, page: null,
     apps: [], byKey: new Map(),
     folders: [], dock: [], recent: [],
-    filter: 'ALL', query: '', openFolder: null,
+    filter: 'ALL', query: '', folderId: null,
     device: null, events: [],
-    fx: 'mid', haptics: true, theme: 'cyber',
+    fx: 'mid', haptics: true, theme: 'node',
+    dockEdit: false,
   };
 
-  function applyTheme(name, { animate } = {}) {
-    S.theme = name;
-    document.documentElement.dataset.theme = name;
-    BG.setTheme(name);
-    Bridge.setTheme(name);
-    if (animate) playWarp(1);
+  function neighbor(id, sx, sy) {
+    const n = NODES[id];
+    for (const [k, v] of Object.entries(NODES)) {
+      if (v.x === n.x + sx && v.y === n.y + sy) {
+        if (k === 'folder' && !S.folders.length) return null;
+        return k;
+      }
+    }
+    return null;
   }
+  const curFolder = () => S.folders.find((f) => f.id === S.folderId) || null;
+  const slug = (s) => String(s).toLowerCase().replace(/\s+/g, '-').replace(/[^\w\-぀-ヿ一-鿿]/g, '');
+  const pathOf = (id) => id === 'folder' ? `console/stack/${slug(curFolder()?.name || 'null')}` : NODES[id].path;
 
   // ---------------------------------------------------------------- 永続化
   function load() {
@@ -39,9 +65,19 @@
     S.recent = Bridge.getPref('recent', []);
     S.fx = Bridge.getPref('fx', 'mid');
     S.haptics = Bridge.getPref('haptics', true);
-    S.theme = Bridge.getPref('theme', 'cyber');
+    S.theme = Bridge.getPref('theme2', 'node');
   }
-  const save = (k) => Bridge.setPref(k, S[k]);
+  const save = (k) => Bridge.setPref(k === 'theme' ? 'theme2' : k, S[k]);
+
+  function applyTheme(name, { animate } = {}) {
+    S.theme = name;
+    const html = document.documentElement;
+    html.dataset.theme = name;
+    html.classList.toggle('dark', name !== 'mint');
+    BG.setTheme(name);
+    Bridge.setTheme(name);
+    if (animate) playWarp(0, 0);
+  }
 
   // ---------------------------------------------------------------- イベントログ
   function logEv(type, detail = '') {
@@ -52,9 +88,7 @@
     $('#tick').textContent = `${t} ${type} ${detail}`.trim() + '   ' + S.events.slice(1, 4).map((e) => `${e.t} ${e.type}`).join('  ');
     if (document.body.classList.contains('menu-open')) renderMenuEvents();
   }
-
   function haptic(k) { if (S.haptics) Bridge.haptic(k); }
-
   function toast(msg) {
     const el = $('#toast');
     el.textContent = msg; el.classList.add('show');
@@ -83,8 +117,6 @@
     S.apps = list;
     S.byKey = new Map(list.map((a) => [keyOf(a), a]));
     $('#mApps').textContent = list.length;
-
-    // 初回: ドックとフォルダを自動で用意
     if (!S.dock) {
       const want = ['chrome', 'gm', 'camera', 'maps', 'discord', 'line'];
       S.dock = [];
@@ -105,7 +137,6 @@
         .map(([name, apps], i) => ({ id: 'f' + Date.now().toString(36) + i, name, apps }));
       save('folders');
     }
-    // アンインストール済みを掃除
     const alive = (k) => S.byKey.has(k);
     S.dock = S.dock.filter(alive);
     S.recent = S.recent.filter(alive);
@@ -128,8 +159,7 @@
   }
 
   const icon = (a) => `<img src="${esc(Bridge.iconUrl(a))}" loading="lazy" decoding="async" alt="">`;
-  const icoBtn = (a) => `<button class="ico-btn" data-k="${esc(keyOf(a))}">${icon(a)}<span>${esc(a.label)}</span></button>`;
-
+  const icoBtn = (a, extra = '') => `<button class="ico-btn" data-k="${esc(keyOf(a))}" ${extra}>${icon(a)}<span>${esc(a.label)}</span></button>`;
   function bindAppButtons(root) {
     root.querySelectorAll('[data-k]').forEach((el) => {
       const a = S.byKey.get(el.dataset.k);
@@ -170,6 +200,7 @@
           else S.dock.push(k);
           save('dock'); renderDock(); closeSheet(); logEv(inDock ? 'UNDOCK' : 'DOCK', a.pkg);
         });
+        if (inDock) act(b, 'ドックを並べ替え', 'REORDER', () => { closeSheet(); setDockEdit(true); });
         act(b, 'フォルダに追加 / 移動', 'STACK', () => folderPicker(a));
         act(b, 'アプリ情報', 'APP INFO', () => { closeSheet(); Bridge.openAppInfo(a); });
         act(b, 'アンインストール', 'UNINSTALL', () => { closeSheet(); Bridge.uninstallApp(a); }, 'red');
@@ -186,10 +217,10 @@
           const has = f.apps.includes(k);
           act(b, (has ? '✓ ' : '') + f.name, has ? 'REMOVE' : `${f.apps.length} APPS`, () => {
             f.apps = has ? f.apps.filter((x) => x !== k) : [...f.apps, k];
-            save('folders'); closeSheet(); render(); logEv(has ? 'STACK_OUT' : 'STACK_IN', `${f.name}`);
+            save('folders'); closeSheet(); refresh(); logEv(has ? 'STACK_OUT' : 'STACK_IN', f.name);
           });
         });
-        act(b, '＋ 新しいフォルダ', 'NEW', () => newFolder((f) => { f.apps.push(k); save('folders'); render(); }));
+        act(b, '＋ 新しいフォルダ', 'NEW', () => newFolder((f) => { f.apps.push(k); save('folders'); refresh(); }));
       },
     });
   }
@@ -205,7 +236,8 @@
           const name = inp.value.trim() || `STACK ${S.folders.length + 1}`;
           const f = { id: 'f' + Date.now().toString(36), name, apps: [] };
           S.folders.push(f); save('folders'); closeSheet(); logEv('STACK_NEW', name);
-          after ? after(f) : render();
+          after ? after(f) : refresh();
+          renderLinks();
         });
         setTimeout(() => inp.focus(), 50);
       },
@@ -220,163 +252,236 @@
           openSheet({
             title: '名前を変更', sub: f.name, body: (b2) => {
               const inp = document.createElement('input'); inp.value = f.name; inp.maxLength = 24; b2.appendChild(inp);
-              act(b2, '保存', 'SAVE', () => { f.name = inp.value.trim() || f.name; save('folders'); closeSheet(); render(); });
+              act(b2, '保存', 'SAVE', () => {
+                f.name = inp.value.trim() || f.name; save('folders'); closeSheet(); refresh();
+                if (S.screen === 'folder') setAddress('folder', true);
+              });
               setTimeout(() => inp.focus(), 50);
             },
           });
         });
         act(b, 'フォルダを削除（アプリは消えません）', 'DELETE', () => {
-          S.folders = S.folders.filter((x) => x !== f); save('folders'); closeSheet(); render(); logEv('STACK_DEL', f.name);
+          S.folders = S.folders.filter((x) => x !== f); save('folders'); closeSheet(); logEv('STACK_DEL', f.name);
+          if (S.folderId === f.id) { S.folderId = null; if (S.screen === 'folder') return go('folders'); }
+          refresh(); renderLinks();
         }, 'red');
       },
     });
   }
 
-  // ---------------------------------------------------------------- 画面描画
-  function setTitle(i) {
-    const sc = SCREENS[i];
-    $('#tNum').textContent = pad(i + 1);
-    $('#tTag').textContent = sc.en;
-    $('#tJp').textContent = sc.jp;
-    $('#tSub').textContent = `SCREEN ${pad(i + 1)} / ${pad(SCREENS.length)} — ${sc.sub}`;
-    $('#pager').innerHTML = SCREENS.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('');
-    const t = $('#title');
-    t.classList.remove('glitch'); void t.offsetWidth; t.classList.add('glitch');
-  }
+  // ---------------------------------------------------------------- ナビゲーション
+  /** 画面を移動。カメラが隣のノードへ飛び、アドレスが書き換わる */
+  function go(id, { silent = false, fromPx = [0, 0] } = {}) {
+    if (!NODES[id]) return;
+    if (id === 'folder') {
+      if (!curFolder()) S.folderId = S.folders[0]?.id || null;
+      if (!S.folderId) return;
+    }
+    const from = S.screen ? NODES[S.screen] : null;
+    const to = NODES[id];
+    const animate = !silent && !!from && (S.screen !== id || id === 'folder');
+    const dx = from ? Math.sign(to.x - from.x) : 0;
+    const dy = from ? Math.sign(to.y - from.y) : 0;
+    if (S.dockEdit && id !== 'overview') setDockEdit(false);
 
-  const screenIndex = (id = S.screen) => SCREENS.findIndex((s) => s.id === id);
-
-  function go(id, { silent, dir, fromPx = 0 } = {}) {
-    const i = screenIndex(id);
-    if (i < 0) return;
-    const prev = screenIndex();
-    const changed = S.screen !== id;
-    const animate = changed && !silent;
-    if (dir == null) dir = i >= prev ? 1 : -1;
-    if (animate) spawnGhost(dir, fromPx);
-    S.screen = id;
+    const old = S.page;
+    const page = document.createElement('section');
+    page.className = `page p-${id}`;
+    $('#stage').insertBefore(page, $('#links'));
+    S.screen = id; S.page = page;
     document.body.dataset.screen = id;
-    if (animate) { haptic(); logEv('SCREEN', SCREENS[i].en); }
-    setTitle(i);
-    render({ warp: animate, dir });
-    $('#screen').scrollTop = 0;
+    renderInto(page, id);
+
+    if (old) {
+      if (animate) {
+        old.style.setProperty('--dx', dx); old.style.setProperty('--dy', dy);
+        old.style.setProperty('--fx', fromPx[0] + 'px'); old.style.setProperty('--fy', fromPx[1] + 'px');
+        old.style.transform = '';
+        old.classList.add('cam-out');
+        page.style.setProperty('--dx', dx); page.style.setProperty('--dy', dy);
+        page.classList.add('cam-in');
+        const kill = () => old.remove();
+        old.addEventListener('animationend', kill, { once: true });
+        setTimeout(kill, 900);
+        playWarp(dx, dy);
+        haptic();
+        logEv('ROUTE', '/' + pathOf(id));
+      } else old.remove();
+    }
+    setAddress(id, animate);
+    renderLinks();
+    BG.setCamera(to.x, to.y);
+    BG.setScene(to.scene);
+    document.body.style.setProperty('--camx', to.x);
+    document.body.style.setProperty('--camy', to.y);
     renderMenuItems();
   }
 
-  // 旧画面のスナップショットを複製して「裂けて消える」アニメを再生
-  function spawnGhost(dir, fromPx) {
-    const scr = $('#screen');
-    const g = scr.cloneNode(true);
-    g.removeAttribute('id');
-    g.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
-    g.className = 'ghost out';
-    g.removeAttribute('style');
-    g.style.setProperty('--dir', dir);
-    g.style.setProperty('--from', fromPx + 'px');
-    $('#stage').appendChild(g);
-    g.scrollTop = scr.scrollTop;
-    const kill = () => g.remove();
-    g.addEventListener('animationend', kill, { once: true });
-    setTimeout(kill, 600);
+  /** 現在の画面を同じ場所で描き直す（データ更新時） */
+  function refresh() {
+    if (!S.page) return;
+    const st = (S.page.querySelector('.scroll') || S.page).scrollTop;
+    renderInto(S.page, S.screen, { quiet: true });
+    const sc = S.page.querySelector('.scroll') || S.page;
+    sc.scrollTop = st;
   }
 
-  // 走査線・グリッド・アクセスログの演出
-  function playWarp(dir) {
-    const w = $('#warp');
-    const sc = SCREENS[screenIndex()];
-    const hex = () => Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0');
-    const pct = 40 + Math.floor(Math.random() * 60);
-    $('#warpCode').textContent =
-      `>> JACK-IN  ${pad(screenIndex() + 1)}:${sc.en}\n` +
-      `>> ROUTE 0x${hex()}:${hex()} ⇢ ${dir > 0 ? 'NEXT' : 'PREV'}\n` +
-      `>> SYNC ${'█'.repeat(Math.round(pct / 10))}${'░'.repeat(10 - Math.round(pct / 10))} ${pct}%`;
-    w.style.setProperty('--dir', dir);
-    w.classList.remove('on'); void w.offsetWidth; w.classList.add('on');
+  function renderInto(page, id, { quiet } = {}) {
+    page.innerHTML = '';
+    ({ overview: pOverview, apps: pApps, device: pDevice, settings: pSettings, folders: pFolders, folder: pFolder })[id](page);
+    if (!quiet) {
+      page.querySelectorAll('.stg').forEach((c, i) => (c.style.animationDelay = `${160 + Math.min(i, 14) * 30}ms`));
+    } else page.querySelectorAll('.stg').forEach((c) => (c.style.animation = 'none'));
   }
 
-  function render({ warp = false, dir = 1 } = {}) {
-    const el = $('#screen');
-    el.className = '';
-    el.removeAttribute('style');
-    ({ overview: rOverview, apps: rApps, folders: rFolders, device: rDevice, settings: rSettings })[S.screen](el);
-    void el.offsetWidth;
-    el.classList.add('stagger');
-    [...el.children].forEach((c, i) => (c.style.animationDelay = `${(warp ? 120 : 0) + Math.min(i, 14) * 28}ms`));
-    if (warp) {
-      el.style.setProperty('--dir', dir);
-      el.classList.add('warp-in');
-      playWarp(dir);
+  // アドレスバー: 共通部分まで消してから新しいパスをタイプ
+  let addrTimer = 0;
+  function setAddress(id, animate) {
+    const n = NODES[id];
+    const sgn = (v) => (v >= 0 ? '+' : '-') + Math.abs(v);
+    $('#addrXY').textContent = `[${sgn(n.x)},${sgn(-n.y)}]`;
+    const el = $('#addrPath');
+    const target = pathOf(id);
+    clearInterval(addrTimer);
+    if (!animate) { el.textContent = target; return; }
+    let cur = el.textContent;
+    let common = 0;
+    while (common < cur.length && common < target.length && cur[common] === target[common]) common++;
+    const bar = $('#addr');
+    bar.classList.add('typing');
+    let deleting = cur.length > common;
+    addrTimer = setInterval(() => {
+      if (deleting && cur.length <= common) deleting = false; // 消し終わったら打ち始める
+      if (deleting) cur = cur.slice(0, -1);
+      else if (cur.length < target.length) cur = target.slice(0, cur.length + 1);
+      else { clearInterval(addrTimer); bar.classList.remove('typing'); }
+      el.textContent = cur;
+    }, 16);
+  }
+
+  // 隣接ノードへのリンク（画面の端に置くチップ）
+  function renderLinks() {
+    const box = $('#links');
+    box.innerHTML = '';
+    if (!S.screen) return;
+    for (let sy = -1; sy <= 1; sy++) for (let sx = -1; sx <= 1; sx++) {
+      if (!sx && !sy) continue;
+      const nb = neighbor(S.screen, sx, sy);
+      if (!nb) continue;
+      const key = `${sx},${sy}`;
+      const n = NODES[nb];
+      const label = nb === 'folder' ? (curFolder()?.name || S.folders[0]?.name || '') : n.en;
+      const b = document.createElement('button');
+      b.className = `link dir-${DIRCLS[key]}`;
+      b.dataset.dir = key;
+      b.innerHTML = `<i>${ARROW[key]}</i><span><b>${esc(label)}</b><small>${n.jp}</small></span>`;
+      b.onclick = () => go(nb);
+      box.appendChild(b);
     }
   }
 
-  // ---- 01 概要
-  function rOverview(el) {
+  // 遷移演出: 進行方向へ走るビーム + グリッド + ルートログ
+  function playWarp(dx, dy) {
+    const w = $('#warp');
+    const ang = (dx || dy) ? Math.atan2(dy, dx) * 180 / Math.PI : 0;
+    const hex = () => Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0');
+    const n = NODES[S.screen];
+    $('#warpCode').textContent =
+      `>> ROUTE node://${pathOf(S.screen)}\n` +
+      `>> VEC (${dx >= 0 ? '+' : ''}${dx},${dy <= 0 ? '+' : '-'}${Math.abs(dy)})  HOP 0x${hex()}\n` +
+      `>> LINK ${n.en} ESTABLISHED`;
+    w.style.setProperty('--ang', ang + 'deg');
+    w.style.setProperty('--dx', dx); w.style.setProperty('--dy', dy);
+    w.classList.toggle('still', !dx && !dy);
+    w.classList.remove('on'); void w.offsetWidth; w.classList.add('on');
+  }
+
+  // ---------------------------------------------------------------- 共通パーツ
+  const ring = (v, r = 40, cls = '') => {
+    const c = 2 * Math.PI * r;
+    return `<circle class="g-track" r="${r}"/><circle class="g-val ${cls}" r="${r}" stroke-dasharray="${(clamp01(v) * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90)"/>`;
+  };
+  function head(el, { en, jp, sub, align = 'left', count }) {
+    el.insertAdjacentHTML('beforeend', `
+      <header class="phead ${align} stg">
+        <div class="ph-en"><i></i>${esc(en)}</div>
+        <h1>${esc(jp)}</h1>
+        ${count != null ? `<div class="ph-count">${esc(count)}</div>` : ''}
+        <div class="ph-sub">${esc(sub)}</div>
+      </header>`);
+  }
+
+  // ---------------------------------------------------------------- [0,0] 概要: 中央ハブ
+  function pOverview(el) {
     const d = S.device || {};
     const bat = d.battery || {}, ram = d.ram || {}, st = d.storage || {}, net = d.network || {};
     const ramUsed = ram.total ? 1 - ram.avail / ram.total : 0;
     const stUsed = st.total ? 1 - st.avail / st.total : 0;
     const up = d.uptimeMs || 0;
+    const now = new Date();
     const recent = S.recent.map((k) => S.byKey.get(k)).filter(Boolean).slice(0, 10);
-
+    const sat = (x, y, v, val, lab, cls = '') => `
+      <g class="sat" transform="translate(${x} ${y})">
+        <circle class="sat-bg" r="40"/>${ring(v, 34, cls)}
+        <circle class="sat-dash" r="44"/>
+        <text class="sat-v" y="4">${val}</text><text class="sat-l" y="20">${lab}</text>
+      </g>`;
     el.innerHTML = `
-      <div class="tiles">
-        <div class="tile panel dark" id="tBat">
-          <div class="k"><span>BATTERY</span><span>${bat.charging ? '⚡ ' + esc(bat.plugged) : esc((bat.temp ?? 0).toFixed?.(1) ?? '')+'°C'}</span></div>
-          <div class="v">${bat.level ?? '--'}<small>%</small></div>
-          <div class="meter"><i style="width:${bat.level || 0}%"></i></div>
-        </div>
-        <div class="tile panel">
-          <div class="k"><span>MEMORY</span><span>${GB(ram.total || 0)}G</span></div>
-          <div class="v">${Math.round(ramUsed * 100)}<small>% USED</small></div>
-          <div class="meter"><i class="${ramUsed > .85 ? 'warn' : ''}" style="width:${ramUsed * 100}%"></i></div>
-        </div>
-        <div class="tile panel">
-          <div class="k"><span>STORAGE</span><span>${GB(st.avail || 0)}G FREE</span></div>
-          <div class="v">${Math.round(stUsed * 100)}<small>%</small></div>
-          <div class="meter"><i class="${stUsed > .9 ? 'warn' : ''}" style="width:${stUsed * 100}%"></i></div>
-        </div>
-        <div class="tile panel">
-          <div class="k"><span>UPTIME</span><span>${esc(net.type || '')}</span></div>
-          <div class="v">${Math.floor(up / 3600e3)}<small>h</small>${pad(Math.floor(up / 60e3) % 60)}<small>m</small></div>
-          <div class="meter"><i style="width:${Math.min(100, up / 3600e3 / 72 * 100)}%"></i></div>
-        </div>
+      <div class="hub stg">
+        <svg viewBox="-190 -170 380 340" class="hub-svg">
+          <g class="links-l"><path d="M0 0 L-120 -98"/><path d="M0 0 L120 -98"/><path d="M0 0 L-128 96"/><path d="M0 0 L128 96"/></g>
+          <g class="core">
+            <circle class="c-glow" r="104"/>
+            <circle class="c-ring" r="112"/>
+            <g class="c-spin"><circle class="c-dash" r="122"/></g>
+            <g class="c-spin2"><circle class="c-arc" r="132" pathLength="100"/></g>
+            ${ring((bat.level || 0) / 100, 96, bat.level < 20 ? 'warn' : '')}
+            <circle class="c-in" r="84"/>
+          </g>
+          ${sat(-128, -104, ramUsed, Math.round(ramUsed * 100) + '%', 'MEMORY', ramUsed > .85 ? 'warn' : '')}
+          ${sat(128, -104, stUsed, Math.round(stUsed * 100) + '%', 'STORAGE', stUsed > .9 ? 'warn' : '')}
+          ${sat(-136, 102, Math.min(1, up / 3600e3 / 72), Math.floor(up / 3600e3) + 'h', 'UPTIME')}
+          ${sat(136, 102, Math.min(1, (net.downKbps || 0) / 500000), esc(net.type || '--'), 'LINK')}
+        </svg>
+        <button class="hub-center" id="hubClock">
+          <span class="hc-l">NODE//00 CORE</span>
+          <span class="hc-t">${pad(now.getHours())}<i>:</i>${pad(now.getMinutes())}</span>
+          <span class="hc-b">${bat.charging ? '⚡' : 'BAT'} ${bat.level ?? '--'}%</span>
+        </button>
       </div>
-
-      <div class="sec-h">RECENT <small>最近起動</small></div>
-      <div class="strip">${recent.length ? recent.map(icoBtn).join('') : '<span class="pkg" style="font-size:10px;color:var(--muted);padding:8px 0">まだ履歴がありません — APPS から起動するとここに並びます</span>'}</div>
-
-      <div class="sec-h">LINKS <small>今後つなぐ予定</small></div>
-      <div class="future"><div><b>CALENDAR</b><p>Google カレンダーの予定（端末のカレンダーから読み込み）</p></div><span class="chip line">PHASE 3</span></div>
-      <div style="height:6px"></div>
-      <div class="future"><div><b>NOTIFY</b><p>通知・未読数（Gmail / Discord など）</p></div><span class="chip line">PHASE 3</span></div>
-      <div style="height:6px"></div>
-      <div class="future"><div><b>AI LINK</b><p>AI チャット（Claude / Gemini API）</p></div><span class="chip red">PHASE 4</span></div>
-    `;
+      <div class="ov-recent stg">
+        <div class="sec-h">RECENT <small>最近起動</small></div>
+        <div class="strip">${recent.length ? recent.map((a) => icoBtn(a)).join('') : '<span class="empty-note">まだ履歴がありません — ↓ APPS から起動するとここに並びます</span>'}</div>
+      </div>`;
+    $('#hubClock', el).onclick = () => { haptic(); Bridge.openClock(); };
+    el.querySelectorAll('.sat').forEach((s) => s.addEventListener('click', () => go('device')));
     bindAppButtons(el);
   }
 
-  // ---- 02 アプリ
-  function rApps(el) {
+  // ---------------------------------------------------------------- [0,+1] アプリ
+  function pApps(el) {
     const cats = ['ALL', ...new Set(S.apps.map((a) => a.category))];
-    el.innerHTML = `
-      <div class="search"><span class="no">02</span><input id="q" type="search" placeholder="アプリを検索" value="${esc(S.query)}" autocomplete="off"><span class="count" id="qc"></span></div>
-      <div class="filters">${cats.map((c) => `<button data-c="${c}" class="${c === S.filter ? 'on' : ''}">${c}</button>`).join('')}</div>
-      <div class="rows" id="appRows"></div>`;
-    const q = $('#q', el);
-    q.addEventListener('input', () => { S.query = q.value; fillRows(); });
-    el.querySelectorAll('.filters button').forEach((b) => b.onclick = () => {
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    head(sc, { en: 'NODE://APPS', jp: 'アプリ', sub: 'ALL INSTALLED ACTIVITIES', count: S.apps.length });
+    sc.insertAdjacentHTML('beforeend', `
+      <div class="search stg"><span class="no">⌕</span><input id="q" type="search" placeholder="アプリを検索" value="${esc(S.query)}" autocomplete="off"><span class="count" id="qc"></span></div>
+      <div class="filters stg">${cats.map((c) => `<button data-c="${c}" class="${c === S.filter ? 'on' : ''}">${c}</button>`).join('')}</div>
+      <div class="rows stg" id="appRows"></div>`);
+    const q = $('#q', sc);
+    q.addEventListener('input', () => { S.query = q.value; fill(); });
+    sc.querySelectorAll('.filters button').forEach((b) => b.onclick = () => {
       S.filter = b.dataset.c; haptic();
-      el.querySelectorAll('.filters button').forEach((x) => x.classList.toggle('on', x === b));
-      fillRows();
+      sc.querySelectorAll('.filters button').forEach((x) => x.classList.toggle('on', x === b));
+      fill();
     });
-    fillRows();
-
-    function fillRows() {
+    fill();
+    function fill() {
       const qq = S.query.trim().toLowerCase();
       const list = S.apps.filter((a) => (S.filter === 'ALL' || a.category === S.filter) &&
         (!qq || a.label.toLowerCase().includes(qq) || a.pkg.toLowerCase().includes(qq)));
-      $('#qc', el).textContent = `${list.length}/${S.apps.length}`;
-      const box = $('#appRows', el);
+      $('#qc', sc).textContent = `${list.length}/${S.apps.length}`;
+      const box = $('#appRows', sc);
       box.innerHTML = list.map((a, i) => `
         <button class="row" data-k="${esc(keyOf(a))}">
           <span class="lab"><b>${esc(a.category)}</b><small>${pad(i + 1, 3)} · ${a.system ? 'SYS' : 'USR'}</small></span>
@@ -386,99 +491,61 @@
     }
   }
 
-  // ---- 03 フォルダ
-  function rFolders(el) {
-    el.innerHTML = `
-      <div class="cards" id="cards"></div>
-      <div style="margin-top:12px;display:flex;gap:6px">
-        <button class="btn-line" id="fNew">＋ NEW STACK</button>
-      </div>
-      <p style="font-size:10px;color:var(--muted);margin:10px 2px">アプリを長押し → 「フォルダに追加」で入れられます。フォルダを長押しで名前変更・削除。</p>`;
-    const box = $('#cards', el);
-    S.folders.forEach((f, i) => {
-      const apps = f.apps.map((k) => S.byKey.get(k)).filter(Boolean);
-      const open = S.openFolder === f.id;
-      const wrap = document.createElement('div');
-      wrap.innerHTML = `
-        <button class="fcard ${open ? 'open' : ''}">
-          <span class="num">${pad(i + 1)}</span>
-          <span class="inner">
-            <span class="meta"><span>STACK ${pad(i + 1)}</span><span>${apps.length} APPS</span>${open ? '<span class="chip red">OPEN</span>' : ''}</span>
-            <div class="name">${esc(f.name)}</div>
-            <span class="mini">${apps.slice(0, 7).map(icon).join('')}</span>
-          </span>
-        </button>
-        ${open ? `<div class="fgrid">${apps.map(icoBtn).join('') || '<span style="grid-column:1/-1;font-size:10px;color:var(--muted)">空のフォルダ</span>'}</div>` : ''}`;
-      press(wrap.querySelector('.fcard'), () => { haptic(); S.openFolder = open ? null : f.id; render(); }, () => folderSheet(f));
-      if (open) bindAppButtons(wrap.querySelector('.fgrid'));
-      box.appendChild(wrap);
-    });
-    $('#fNew', el).onclick = () => newFolder();
-  }
-
-  // ---- 04 端末
-  function rDevice(el) {
+  // ---------------------------------------------------------------- [-1,-1] 端末: リングゲージ群
+  function pDevice(el) {
     const d = S.device || {};
-    const bat = d.battery || {}, ram = d.ram || {}, st = d.storage || {}, net = d.network || {}, tr = d.traffic || {}, sc = d.screen || {};
-    const pct = (x) => Math.max(0, Math.min(100, x * 100));
+    const bat = d.battery || {}, ram = d.ram || {}, st = d.storage || {}, net = d.network || {}, tr = d.traffic || {}, scr = d.screen || {};
     const up = d.uptimeMs || 0;
-    el.innerHTML = `
-      <div class="lanes panel">
-        ${lane('電池', 'BATTERY', bat.level / 100, `${bat.level ?? '--'}%`, bat.level < 20 ? 'red' : 'mint')}
-        ${lane('メモリ', 'RAM', 1 - ram.avail / ram.total, `${GB(ram.total - ram.avail)}G`)}
-        ${lane('容量', 'STORAGE', 1 - st.avail / st.total, `${GB(st.total - st.avail)}G`)}
-        ${lane('温度', 'THERMAL', ((bat.temp || 0) - 20) / 25, `${(bat.temp || 0).toFixed(1)}°`, bat.temp > 40 ? 'red' : '')}
-        ${lane('回線', 'LINK', Math.min(1, (net.downKbps || 0) / 500000), `${Math.round((net.downKbps || 0) / 1000)}M`, 'mint')}
+    const gauge = (v, val, unit, en, jp, cls = '') => `
+      <div class="gauge stg"><div class="g-dial"><svg viewBox="-50 -50 100 100">${ring(v, 40, cls)}<circle class="g-dash" r="46"/></svg>
+        <div class="g-mid"><b>${val}</b><small>${unit}</small></div></div><div class="g-lab">${en}<small>${jp}</small></div></div>`;
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    head(sc, { en: 'NODE://SYS', jp: '端末', sub: esc(d.model || ''), align: 'right' });
+    sc.insertAdjacentHTML('beforeend', `
+      <div class="gauges">
+        ${gauge((bat.level || 0) / 100, bat.level ?? '--', '%', 'BATTERY', '電池', bat.level < 20 ? 'warn' : '')}
+        ${gauge(ram.total ? 1 - ram.avail / ram.total : 0, GB((ram.total || 0) - (ram.avail || 0)), 'GB', 'MEMORY', 'メモリ')}
+        ${gauge(st.total ? 1 - st.avail / st.total : 0, GB((st.total || 0) - (st.avail || 0)), 'GB', 'STORAGE', '容量', st.total && st.avail / st.total < .1 ? 'warn' : '')}
+        ${gauge(((bat.temp || 0) - 20) / 25, (bat.temp || 0).toFixed(1), '°C', 'THERMAL', '温度', bat.temp > 40 ? 'warn' : '')}
+        ${gauge(Math.min(1, (net.downKbps || 0) / 500000), Math.round((net.downKbps || 0) / 1000), 'Mbps', 'LINK', esc(net.type || '回線'))}
+        ${gauge(Math.min(1, up / 3600e3 / 72), Math.floor(up / 3600e3), 'h', 'UPTIME', '稼働')}
       </div>
-      <div class="sec-h">HARDWARE <small>端末</small></div>
-      <table class="spec">
+      <div class="sec-h stg">HARDWARE <small>端末</small></div>
+      <table class="spec stg">
         <tr><th>MODEL</th><td>${esc(d.model)}</td></tr>
         <tr><th>ANDROID</th><td>${esc(d.android)} (SDK ${esc(d.sdk)})</td></tr>
         <tr><th>PATCH</th><td>${esc(d.patch)}</td></tr>
         <tr><th>CPU</th><td>${esc(d.cores)} cores · ${esc(d.abi)}</td></tr>
-        <tr><th>DISPLAY</th><td>${esc(sc.w)}×${esc(sc.h)} @ ${esc(sc.dpi)}dpi</td></tr>
-        <tr><th>UPTIME</th><td>${Math.floor(up / 86400e3)}d ${pad(Math.floor(up / 3600e3) % 24)}:${pad(Math.floor(up / 60e3) % 60)}</td></tr>
-      </table>
-      <div class="sec-h">POWER / NETWORK <small>電源・通信</small></div>
-      <table class="spec">
-        <tr><th>CHARGE</th><td>${bat.charging ? 'CHARGING · ' + esc(bat.plugged) : 'DISCHARGING'}</td></tr>
-        <tr><th>VOLTAGE</th><td>${esc(bat.voltage)} mV</td></tr>
-        <tr><th>NETWORK</th><td>${esc(net.type)} ${net.metered ? '(従量)' : ''}</td></tr>
-        <tr><th>BANDWIDTH</th><td>↓${Math.round((net.downKbps || 0) / 1000)} / ↑${Math.round((net.upKbps || 0) / 1000)} Mbps</td></tr>
-        <tr><th>TRAFFIC</th><td>RX ${GB(tr.rx || 0)}G · TX ${GB(tr.tx || 0)}G (since boot)</td></tr>
-        <tr><th>APPS</th><td>${S.apps.length} launchable</td></tr>
-      </table>`;
-    function lane(jp, en, v, txt, cls = '') {
-      return `<div class="lane"><span class="k">${jp}<small>${en}</small></span><span class="bar"><i class="${cls}" style="width:${pct(v || 0)}%"></i></span><span class="v">${txt}</span></div>`;
-    }
+        <tr><th>DISPLAY</th><td>${esc(scr.w)}×${esc(scr.h)} @ ${esc(scr.dpi)}dpi</td></tr>
+        <tr><th>CHARGE</th><td>${bat.charging ? 'CHARGING · ' + esc(bat.plugged) : 'DISCHARGING'} · ${esc(bat.voltage)}mV</td></tr>
+        <tr><th>TRAFFIC</th><td>RX ${GB(tr.rx || 0)}G · TX ${GB(tr.tx || 0)}G</td></tr>
+      </table>`);
   }
 
-  // ---- 05 設定
-  function rSettings(el) {
+  // ---------------------------------------------------------------- [-2,-2] 設定
+  function pSettings(el) {
     const sys = [
       ['wifi', 'WI-FI', 'Wi-Fi'], ['bluetooth', 'BT', 'Bluetooth'], ['display', 'DISPLAY', '画面・明るさ'],
       ['sound', 'SOUND', '音・バイブ'], ['notifications', 'NOTIFY', '通知'], ['battery', 'POWER', '電池'],
       ['storage', 'STORAGE', 'ストレージ'], ['apps', 'APPS', 'アプリ管理'], ['location', 'GPS', '位置情報'],
       ['security', 'SECURE', 'セキュリティ'], ['wallpaper', 'WALL', '壁紙'], ['main', 'ALL', 'すべての設定'],
     ];
-    el.innerHTML = `
-      <div class="sec-h">LAUNCHER <small>このランチャー</small></div>
-      <div class="opt"><div><b>テーマ</b><small>見た目の切り替え</small></div>
-        <div class="seg" id="thSeg">${['mint', 'cyber'].map((t) => `<button data-t="${t}" class="${S.theme === t ? 'on' : ''}">${t.toUpperCase()}</button>`).join('')}</div></div>
-      <div style="height:6px"></div>
-      <div class="opt"><div><b>背景エフェクト</b><small>LOW ほど電池にやさしい</small></div>
-        <div class="seg" id="fxSeg">${['high', 'mid', 'low', 'off'].map((q) => `<button data-q="${q}" class="${S.fx === q ? 'on' : ''}">${q.toUpperCase()}</button>`).join('')}</div></div>
-      <div style="height:6px"></div>
-      <div class="opt"><div><b>触覚フィードバック</b><small>タップ時の振動</small></div>
-        <div class="seg" id="hpSeg"><button data-v="1" class="${S.haptics ? 'on' : ''}">ON</button><button data-v="0" class="${!S.haptics ? 'on' : ''}">OFF</button></div></div>
-
-      <div class="sec-h">SYSTEM <small>端末の設定を開く</small></div>
-      <div class="rows" id="sysRows">${sys.map(([k, en, jp], i) => `
+    const seg = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    head(sc, { en: 'NODE://SYS/CONFIG', jp: '設定', sub: 'SYSTEM LINKS · LAUNCHER CONFIG' });
+    sc.insertAdjacentHTML('beforeend', `
+      <div class="sec-h stg">LAUNCHER <small>このランチャー</small></div>
+      <div class="opt stg"><div><b>テーマ</b><small>見た目の切り替え</small></div>${seg('thSeg', [['mint', 'MINT'], ['cyber', 'CYBER'], ['node', 'NODE']], S.theme)}</div>
+      <div class="opt stg"><div><b>背景エフェクト</b><small>LOW ほど電池にやさしい</small></div>${seg('fxSeg', [['high', 'HIGH'], ['mid', 'MID'], ['low', 'LOW'], ['off', 'OFF']], S.fx)}</div>
+      <div class="opt stg"><div><b>触覚フィードバック</b><small>タップ時の振動</small></div>${seg('hpSeg', [['1', 'ON'], ['0', 'OFF']], S.haptics ? '1' : '0')}</div>
+      <div class="sec-h stg">SYSTEM <small>端末の設定を開く</small></div>
+      <div class="rows stg" id="sysRows">${sys.map(([k, en, jp], i) => `
         <button class="row" data-s="${k}"><span class="lab"><b>${en}</b><small>${pad(i + 1)}</small></span>
         <span class="body"><span class="txt"><div class="name">${jp}</div><div class="pkg">android.settings.${k}</div></span><span class="arrow">↗</span></span></button>`).join('')}</div>
-
-      <div class="sec-h">ESCAPE <small>脱出経路</small></div>
-      <div class="rows">
+      <div class="sec-h stg">ESCAPE <small>脱出経路</small></div>
+      <div class="rows stg">
         <button class="row danger" id="sEsc"><span class="lab"><b>RETURN</b><small>SAFE MODE</small></span>
           <span class="body"><span class="txt"><div class="name">普段のランチャーに戻す</div><div class="pkg">ネイティブのセーフモード画面を開く</div></span><span class="arrow">⏻</span></span></button>
         <button class="row" id="sHome"><span class="lab"><b>HOME</b><small>DEFAULT</small></span>
@@ -486,25 +553,76 @@
         <button class="row" id="sReload"><span class="lab"><b>RELOAD</b><small>UI</small></span>
           <span class="body"><span class="txt"><div class="name">UI を再読み込み</div><div class="pkg">${Bridge.isNative ? 'NATIVE BRIDGE CONNECTED' : 'BROWSER MOCK MODE'}</div></span><span class="arrow">↻</span></span></button>
       </div>
-      <p style="font-size:10px;color:var(--muted);margin:10px 2px">画面左下の小さな「SAFE」タブを長押ししても、いつでもセーフモードに入れます（UI が固まっていても有効）。</p>`;
+      <p class="note stg">画面左下の小さな「SAFE」タブを長押ししても、いつでもセーフモードに入れます（UI が固まっていても有効）。</p>`);
+    const bindSeg = (id, fn) => sc.querySelectorAll(`#${id} button`).forEach((b) => b.onclick = () => {
+      fn(b.dataset.v); haptic();
+      sc.querySelectorAll(`#${id} button`).forEach((x) => x.classList.toggle('on', x === b));
+    });
+    bindSeg('thSeg', (v) => { if (v !== S.theme) { applyTheme(v, { animate: true }); save('theme'); logEv('THEME', v.toUpperCase()); } });
+    bindSeg('fxSeg', (v) => { S.fx = v; save('fx'); BG.setQuality(v); logEv('FX', v.toUpperCase()); });
+    bindSeg('hpSeg', (v) => { S.haptics = v === '1'; save('haptics'); });
+    sc.querySelectorAll('#sysRows [data-s]').forEach((b) => press(b, () => { haptic(); logEv('SETTINGS', b.dataset.s); Bridge.openSettings(b.dataset.s); }));
+    $('#sEsc', sc).onclick = escapeToStock;
+    $('#sHome', sc).onclick = () => { haptic(); Bridge.openHomeSettings(); };
+    $('#sReload', sc).onclick = () => Bridge.reload();
+  }
 
-    el.querySelectorAll('#fxSeg button').forEach((b) => b.onclick = () => {
-      S.fx = b.dataset.q; save('fx'); BG.setQuality(S.fx); haptic(); logEv('FX', S.fx.toUpperCase());
-      el.querySelectorAll('#fxSeg button').forEach((x) => x.classList.toggle('on', x === b));
+  // ---------------------------------------------------------------- [+1,-1] フォルダ一覧: 浮遊するノード
+  function pFolders(el) {
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    head(sc, { en: 'NODE://STACK', jp: 'フォルダ', sub: 'TAP → ENTER STACK ↗ · HOLD → EDIT', align: 'center', count: S.folders.length });
+    const cloud = document.createElement('div');
+    cloud.className = 'bubbles';
+    S.folders.forEach((f, i) => {
+      const apps = f.apps.map((k) => S.byKey.get(k)).filter(Boolean);
+      const b = document.createElement('button');
+      b.className = 'bubble stg';
+      b.innerHTML = `
+        <svg viewBox="-50 -50 100 100"><circle class="b-ring" r="46"/><circle class="b-dash" r="41"/><circle class="b-arc" r="49" pathLength="100" style="--off:${(i * 23) % 100}"/></svg>
+        <span class="b-no">${pad(i + 1)}</span>
+        <span class="b-name">${esc(f.name)}</span>
+        <span class="b-mini">${apps.slice(0, 4).map(icon).join('')}</span>
+        <span class="b-cnt">${apps.length} APPS</span>`;
+      press(b, () => { haptic(); S.folderId = f.id; go('folder'); }, () => folderSheet(f));
+      cloud.appendChild(b);
     });
-    el.querySelectorAll('#thSeg button').forEach((b) => b.onclick = () => {
-      if (b.dataset.t === S.theme) return;
-      applyTheme(b.dataset.t, { animate: true }); save('theme'); haptic('confirm'); logEv('THEME', S.theme.toUpperCase());
-      el.querySelectorAll('#thSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    const nb = document.createElement('button');
+    nb.className = 'bubble new stg';
+    nb.innerHTML = '<svg viewBox="-50 -50 100 100"><circle class="b-ring" r="46"/></svg><span class="b-name">＋ NEW</span><span class="b-cnt">新しいフォルダ</span>';
+    nb.onclick = () => newFolder();
+    cloud.appendChild(nb);
+    sc.appendChild(cloud);
+  }
+
+  // ---------------------------------------------------------------- [+2,-2] フォルダの中身: 軌道上にアプリ
+  function pFolder(el) {
+    const f = curFolder();
+    if (!f) return;
+    const apps = f.apps.map((k) => S.byKey.get(k)).filter(Boolean);
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    head(sc, { en: `NODE://STACK/${pad(S.folders.indexOf(f) + 1)}`, jp: f.name, sub: `${apps.length} APPS · HOLD CENTER → EDIT`, align: 'center' });
+    const orbits = [6, 10];
+    const inOrbit = apps.slice(0, 16);
+    const rest = apps.slice(16);
+    let html = '<div class="orbit stg"><div class="o-ring r1"></div><div class="o-ring r2"></div>';
+    let idx = 0;
+    orbits.forEach((cnt, ri) => {
+      const items = inOrbit.slice(idx, idx + cnt); idx += cnt;
+      const rad = ri === 0 ? 27 : 43; // % of box
+      items.forEach((a, j) => {
+        const ang = (j / items.length) * Math.PI * 2 - Math.PI / 2 + ri * 0.3;
+        const x = 50 + Math.cos(ang) * rad, y = 50 + Math.sin(ang) * rad;
+        html += icoBtn(a, `style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;--d:${(idx + j) * 40}ms"`);
+      });
     });
-    el.querySelectorAll('#hpSeg button').forEach((b) => b.onclick = () => {
-      S.haptics = b.dataset.v === '1'; save('haptics'); haptic();
-      el.querySelectorAll('#hpSeg button').forEach((x) => x.classList.toggle('on', x === b));
-    });
-    el.querySelectorAll('#sysRows [data-s]').forEach((b) => press(b, () => { haptic(); logEv('SETTINGS', b.dataset.s); Bridge.openSettings(b.dataset.s); }));
-    $('#sEsc', el).onclick = escapeToStock;
-    $('#sHome', el).onclick = () => { haptic(); Bridge.openHomeSettings(); };
-    $('#sReload', el).onclick = () => Bridge.reload();
+    html += `<button class="o-core" id="oCore"><b>${esc(f.name)}</b><small>${apps.length} APPS</small></button></div>`;
+    if (rest.length) html += `<div class="sec-h stg">MORE <small>その他</small></div><div class="fgrid stg">${rest.map((a) => icoBtn(a)).join('')}</div>`;
+    if (!apps.length) html += '<p class="note stg" style="text-align:center">空のフォルダ — ↓ APPS でアプリを長押し →「フォルダに追加」</p>';
+    sc.insertAdjacentHTML('beforeend', html);
+    press($('#oCore', sc), null, () => folderSheet(f));
+    bindAppButtons(sc);
   }
 
   function escapeToStock() {
@@ -514,19 +632,66 @@
     Bridge.openSafeMode();
   }
 
-  // ---------------------------------------------------------------- ドック
+  // ---------------------------------------------------------------- ドック（並べ替え対応）
   function renderDock() {
     const apps = S.dock.map((k) => S.byKey.get(k)).filter(Boolean);
     const d = $('#dock');
-    d.innerHTML = apps.length ? apps.map(icoBtn).join('') : '<span class="empty">長押し → 「ドックに追加」</span>';
-    bindAppButtons(d);
+    d.classList.toggle('edit', S.dockEdit);
+    d.innerHTML = apps.length ? apps.map((a) => icoBtn(a)).join('') : '<span class="empty">長押し → 「ドックに追加」</span>';
+    if (S.dockEdit) {
+      d.insertAdjacentHTML('beforeend', '<button class="dock-done">DONE</button>');
+      $('.dock-done', d).onclick = () => setDockEdit(false);
+      d.querySelectorAll('[data-k]').forEach(bindDockDrag);
+    } else bindAppButtons(d);
+  }
+  function setDockEdit(on) {
+    S.dockEdit = on;
+    renderDock();
+    if (on) { toast('ドラッグで並べ替え → DONE'); logEv('DOCK_EDIT', 'ON'); }
+  }
+  function bindDockDrag(el) {
+    const dock = $('#dock');
+    let startX = 0, dragging = false;
+    el.addEventListener('pointerdown', (e) => {
+      dragging = true; startX = e.clientX;
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging'); haptic();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      let dx = e.clientX - startX;
+      const next = el.nextElementSibling?.dataset?.k ? el.nextElementSibling : null;
+      const prev = el.previousElementSibling?.dataset?.k ? el.previousElementSibling : null;
+      if (next && dx > (next.offsetLeft - el.offsetLeft) / 2) {
+        const slot = next.offsetLeft - el.offsetLeft;
+        dock.insertBefore(next, el); startX += slot; dx -= slot; haptic();
+      } else if (prev && dx < -(el.offsetLeft - prev.offsetLeft) / 2) {
+        const slot = el.offsetLeft - prev.offsetLeft;
+        dock.insertBefore(el, prev); startX -= slot; dx += slot; haptic();
+      }
+      el.style.transform = `translateX(${dx}px) scale(1.15)`;
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      el.classList.remove('dragging');
+      el.style.transform = '';
+      S.dock = [...dock.querySelectorAll('[data-k]')].map((c) => c.dataset.k);
+      save('dock');
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('click', (e) => e.preventDefault());
   }
 
   // ---------------------------------------------------------------- ルートメニュー
   function renderMenuItems() {
-    $('#rmItems').innerHTML = SCREENS.map((s, i) => `
-      <li class="${S.screen === s.id ? 'on' : ''}"><button data-go="${s.id}">${s.en}<span class="jp">${s.jp}</span><span class="n">${pad(i + 1)}</span></button></li>`).join('');
-    $('#rmItems').querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { go(b.dataset.go); closeMenu(); });
+    $('#rmItems').innerHTML = MENU.map((id) => {
+      const n = NODES[id];
+      const on = S.screen === id || (id === 'folders' && S.screen === 'folder');
+      return `<li class="${on ? 'on' : ''}"><button data-go="${id}">${n.en}<span class="jp">${n.jp}</span><span class="n">[${n.x >= 0 ? '+' : ''}${n.x},${-n.y >= 0 ? '+' : ''}${-n.y}]</span></button></li>`;
+    }).join('');
+    $('#rmItems').querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { closeMenu(); go(b.dataset.go); });
   }
   function renderMenuEvents() {
     $('#rmEvents').innerHTML = S.events.slice(0, 14).map((e) => `<li><span>${e.t}</span>${esc(e.type)}</li>`).join('');
@@ -540,7 +705,7 @@
       <dt>RAM</dt><dd>${GB((ram.total || 0) - (ram.avail || 0))} / ${GB(ram.total || 0)} G</dd>
       <dt>APPS</dt><dd>${S.apps.length}</dd>
       <dt>STACKS</dt><dd>${S.folders.length}</dd>`;
-    const lane = (k, v, t) => `<div class="lane"><span class="k" style="font-size:10px">${k}</span><span class="bar"><i style="width:${Math.max(0, Math.min(100, v * 100))}%"></i></span><span class="v" style="font-size:9px">${t}</span></div>`;
+    const lane = (k, v, t) => `<div class="lane"><span class="k" style="font-size:10px">${k}</span><span class="bar"><i style="width:${clamp01(v) * 100}%"></i></span><span class="v" style="font-size:9px">${t}</span></div>`;
     $('#rmLanes').innerHTML =
       lane('電池', (bat.level || 0) / 100, (bat.level ?? '--') + '') +
       lane('記憶', ram.total ? 1 - ram.avail / ram.total : 0, ram.total ? Math.round((1 - ram.avail / ram.total) * 100) + '' : '--') +
@@ -559,7 +724,6 @@
     const b = S.device.battery || {};
     $('#mBat').textContent = (b.level ?? '--') + (b.charging ? '+' : '');
   }
-
   const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   function tickClock() {
     const d = new Date();
@@ -567,72 +731,84 @@
     $('#dMD').textContent = `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
     $('#dW').textContent = DOW[d.getDay()];
     $('#dT').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const hc = S.page && S.page.querySelector('.hc-t');
+    if (hc) hc.innerHTML = `${pad(d.getHours())}<i>:</i>${pad(d.getMinutes())}`;
   }
 
-  // ---------------------------------------------------------------- HUD 目盛り
   function buildTicks() {
-    const g = $('#ticks');
     let s = '';
     for (let i = 0; i < 72; i++) {
       const a = (i / 72) * Math.PI * 2, l = i % 6 === 0 ? 26 : 10;
-      const x1 = Math.cos(a) * 440, y1 = Math.sin(a) * 440, x2 = Math.cos(a) * (440 + l), y2 = Math.sin(a) * (440 + l);
-      s += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+      s += `<line x1="${(Math.cos(a) * 440).toFixed(1)}" y1="${(Math.sin(a) * 440).toFixed(1)}" x2="${(Math.cos(a) * (440 + l)).toFixed(1)}" y2="${(Math.sin(a) * (440 + l)).toFixed(1)}"/>`;
     }
-    g.innerHTML = s;
+    $('#ticks').innerHTML = s;
   }
 
-  // ---------------------------------------------------------------- ジェスチャ
+  // ---------------------------------------------------------------- ジェスチャ: 地図を引っ張って隣のノードへ
   function bindGestures() {
-    let sx = 0, sy = 0, st = 0, edge = false, onTop = false, blocked = false, mode = null, drag = 0;
-    const scr = () => $('#screen');
+    let sx = 0, sy = 0, st = 0, edge = false, onTop = false, blocked = false;
+    let mode = null, target = null, tdir = null, drag = [0, 0];
     const sheetOpen = () => !$('#sheet').classList.contains('hidden');
+    const dir8 = (dx, dy) => {
+      const sec = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+      return [Math.round(Math.cos(sec * Math.PI / 4)), Math.round(Math.sin(sec * Math.PI / 4))];
+    };
+    const hot = (key) => $('#links').querySelectorAll('.link').forEach((l) => l.classList.toggle('hot', l.dataset.dir === key));
 
     addEventListener('touchstart', (e) => {
       const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
-      edge = sx < 22; onTop = !!e.target.closest('#top');
-      // 横スクロールする部品の上では画面切り替えしない
+      edge = sx < 22; onTop = !!e.target.closest('#top, #addr');
       const hs = e.target.closest('.strip, .filters');
-      blocked = !!e.target.closest('.seg, input, #rootMenu, #sheet') || (!!hs && hs.scrollWidth > hs.clientWidth + 2);
-      mode = null; drag = 0;
+      blocked = !!e.target.closest('.seg, input, #rootMenu, #sheet, #dock.edit') || (!!hs && hs.scrollWidth > hs.clientWidth + 2);
+      mode = null; target = null; drag = [0, 0];
     }, { passive: true });
 
-    // 横ドラッグ中は画面が指に追従する
     addEventListener('touchmove', (e) => {
       const t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-      if (mode === null && Math.hypot(dx, dy) > 10) {
+      if (mode === null && Math.hypot(dx, dy) > 12) {
+        mode = 'none';
         const menuOpen = document.body.classList.contains('menu-open');
-        mode = Math.abs(dx) > Math.abs(dy) * 1.2 && !edge && !blocked && !menuOpen && !sheetOpen() ? 'h' : 'v';
+        if (!edge && !blocked && !menuOpen && !sheetOpen() && S.page) {
+          const [fx, fy] = dir8(dx, dy);
+          const nb = neighbor(S.screen, -fx, -fy);   // 指と逆方向へカメラが進む
+          if (nb) {
+            let ok = true;
+            if (fx === 0) { // 縦方向はスクロールと競合するので端にいる時だけ
+              const sc = S.page.querySelector('.scroll') || S.page;
+              if (sc.scrollHeight > sc.clientHeight + 2) {
+                ok = fy > 0 ? sc.scrollTop <= 0 : sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+              }
+            }
+            if (ok) { mode = 'pan'; target = nb; tdir = `${-fx},${-fy}`; hot(tdir); }
+          }
+        }
       }
-      if (mode !== 'h') return;
+      if (mode !== 'pan') return;
       e.preventDefault();
-      const i = screenIndex();
-      const atEnd = (i === 0 && dx > 0) || (i === SCREENS.length - 1 && dx < 0);
-      drag = (atEnd ? dx * 0.22 : dx) * 0.6;
-      const el = scr();
-      el.classList.add('dragging');
-      el.style.transform = `translateX(${drag}px) skewX(${-drag * 0.02}deg)`;
-      el.style.opacity = String(1 - Math.min(0.45, Math.abs(drag) / 500));
+      drag = [dx * 0.55, dy * 0.55];
+      S.page.classList.add('dragging');
+      S.page.style.transform = `translate(${drag[0]}px, ${drag[1]}px) scale(${1 - Math.min(0.12, Math.hypot(dx, dy) / 2000)})`;
+      S.page.style.opacity = String(1 - Math.min(0.5, Math.hypot(dx, dy) / 600));
     }, { passive: false });
 
     addEventListener('touchend', (e) => {
       const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy, dt = Date.now() - st;
-
-      if (mode === 'h') {
-        const el = scr();
-        el.classList.remove('dragging');
-        const i = screenIndex(), next = i + (dx < 0 ? 1 : -1);
-        const fling = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(dt, 1) > 0.5;
-        if ((Math.abs(dx) > 80 || fling) && next >= 0 && next < SCREENS.length) {
-          go(SCREENS[next].id, { dir: dx < 0 ? 1 : -1, fromPx: drag });
+      if (mode === 'pan') {
+        hot(null);
+        const page = S.page;
+        page.classList.remove('dragging');
+        const dist = Math.hypot(dx, dy);
+        const fling = dist > 30 && dist / Math.max(dt, 1) > 0.5;
+        if (dist > 90 || fling) {
+          go(target, { fromPx: drag });
         } else {
-          el.classList.add('snap');
-          el.style.transform = ''; el.style.opacity = '';
-          setTimeout(() => el.classList.remove('snap'), 300);
+          page.classList.add('snap');
+          page.style.transform = ''; page.style.opacity = '';
+          setTimeout(() => page.classList.remove('snap'), 300);
         }
         mode = null;
         return;
       }
-
       if (dt > 600) return;
       const menuOpen = document.body.classList.contains('menu-open');
       if (!menuOpen && edge && dx > 60 && Math.abs(dy) < 60) openMenu();
@@ -657,26 +833,27 @@
     });
     NativeEvents.on('apps', (e) => {
       logEv('PKG_' + (e.action || 'CHANGED').replace('PACKAGE_', ''), e.pkg || '');
-      loadApps(); renderDock(); render();
+      loadApps(); renderDock(); refresh();
     });
     NativeEvents.on('visibility', ({ visible }) => {
       document.body.classList.toggle('paused', !visible);
       if (visible) {
         document.body.classList.remove('launching');
         BG.start(); refreshDevice(); tickClock();
-        if (S.screen === 'overview' || S.screen === 'device') render();
+        if (S.screen === 'overview' || S.screen === 'device') refresh();
       } else BG.stop();
     });
     NativeEvents.on('screen', ({ on }) => { if (!on) BG.stop(); });
     NativeEvents.on('back', () => {
       if (!$('#sheet').classList.contains('hidden')) return closeSheet();
       if (document.body.classList.contains('menu-open')) return closeMenu();
-      if (S.openFolder) { S.openFolder = null; return render(); }
-      if (S.screen !== 'overview') return go('overview');
+      if (S.dockEdit) return setDockEdit(false);
+      const p = NODES[S.screen]?.parent;
+      if (p) go(p);
     });
     NativeEvents.on('home', () => {
-      closeSheet(); closeMenu(); S.openFolder = null; S.query = '';
-      go('overview', { silent: true });
+      closeSheet(); closeMenu(); if (S.dockEdit) setDockEdit(false); S.query = '';
+      if (S.screen !== 'overview') go('overview');
     });
   }
 
@@ -687,7 +864,6 @@
     load();
     buildTicks();
     BG.quality = S.fx;
-    BG.theme = BG.themeTarget = S.theme === 'cyber' ? 1 : 0;
     BG.init($('#bg'));
     applyTheme(S.theme);
     bindNative();
@@ -699,11 +875,17 @@
     $('#escHome').onclick = () => { haptic(); Bridge.openHomeSettings(); };
     $('#escReload').onclick = () => Bridge.reload();
     $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
-    // PC 確認用: ← → で画面切り替え
+    // 時計 → 時計アプリ / 日付 → カレンダー
+    $('#dT').onclick = () => { haptic(); logEv('OPEN', 'CLOCK'); Bridge.openClock(); };
+    $('#datebox .date').onclick = () => { haptic(); logEv('OPEN', 'CALENDAR'); Bridge.openCalendar(); };
+
+    // PC 確認用: 矢印キー / テンキー配置 (7=↖ 9=↗ 2=↓ 8=↑ 1=↙ 3=↘)
+    const KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], 7: [-1, -1], 9: [1, -1], 1: [-1, 1], 3: [1, 1], 8: [0, -1], 2: [0, 1], q: [-1, -1], e: [1, -1], z: [-1, 1], c: [1, 1] };
     addEventListener('keydown', (e) => {
       if (e.target.closest && e.target.closest('input')) return;
-      const n = screenIndex() + (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
-      if (n !== screenIndex() && n >= 0 && n < SCREENS.length) go(SCREENS[n].id);
+      const v = KEYS[e.key]; if (!v) return;
+      const nb = neighbor(S.screen, v[0], v[1]);
+      if (nb) go(nb);
     });
 
     loadApps();
@@ -717,21 +899,18 @@
     }, 15000);
 
     renderDock();
-    S.screen = '';
     go('overview', { silent: true });
     logEv('BOOT', Bridge.isNative ? 'NATIVE' : 'MOCK');
     logEv('APPS_LOADED', String(S.apps.length));
-
     requestAnimationFrame(() => document.body.classList.remove('booting'));
-    Bridge.ready(); // ウォッチドッグ解除
+    Bridge.ready();
   }
 
-  // 起動中の例外で真っ白にならないように: 失敗したらネイティブ側の脱出画面へ
   try { boot(); }
   catch (e) {
     console.error(e);
     Bridge.log('BOOT FAILED ' + e);
-    document.body.innerHTML = `<div style="padding:40px 20px;font-family:monospace;background:#fff;height:100%">
+    document.body.innerHTML = `<div style="padding:40px 20px;font-family:monospace;background:#fff;color:#000;height:100%">
       <h2>UI BOOT FAILED</h2><pre style="white-space:pre-wrap">${esc(e.stack || e)}</pre>
       <button onclick="Bridge.openSafeMode()" style="padding:14px;background:#e2483a;color:#fff;border:0;font-weight:bold;width:100%">SAFE MODE / 普段のランチャーに戻す</button></div>`;
   }

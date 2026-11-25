@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" data-theme="cyber">
+<html lang="ja" data-theme="node" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -57,20 +57,15 @@
     </div>
   </header>
 
-  <section id="title">
-    <div class="bignum" id="tNum">01</div>
-    <div class="tcol">
-      <div class="tag" id="tTag">OVERVIEW</div>
-      <h1 id="tJp">概要</h1>
-      <p class="sub" id="tSub">SCREEN 01 / 05</p>
-      <div class="pager" id="pager"></div>
-    </div>
-  </section>
+  <!-- 現在地（電脳空間のアドレス）。遷移時に書き換わる -->
+  <div id="addr"><span class="proto">node://</span><span id="addrPath">console</span><span class="caret"></span><span id="addrXY">[+0,+0]</span></div>
 
   <div id="stage">
-    <main id="screen"></main>
-    <!-- 画面切り替え時の電脳演出レイヤー -->
-    <div id="warp" aria-hidden="true"><div class="grid"></div><div class="scan"></div><div class="code" id="warpCode"></div></div>
+    <!-- .page がここに生成される（ノードごとに独立したレイアウト） -->
+    <!-- 隣接ノードへのリンク（↖ ↗ ↓ など） -->
+    <nav id="links" aria-label="隣接ノード"></nav>
+    <!-- 遷移時の演出レイヤー -->
+    <div id="warp" aria-hidden="true"><div class="beam"></div><div class="grid"></div><div class="code" id="warpCode"></div></div>
   </div>
 
   <footer id="foot">

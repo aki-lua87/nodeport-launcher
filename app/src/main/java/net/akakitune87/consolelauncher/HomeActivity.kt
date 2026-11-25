@@ -86,7 +86,7 @@ class HomeActivity : Activity() {
         createWebView()
         addSafeTab()
         // 前回のテーマで下地色を先に合わせ、起動時のチラつきを防ぐ
-        applyTheme(getSharedPreferences("console", MODE_PRIVATE).getBoolean("dark", true))
+        applyTheme(getSharedPreferences("console", MODE_PRIVATE).getString("nativeTheme", "node") ?: "node")
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val d = resources.displayMetrics.density
@@ -238,15 +238,20 @@ class HomeActivity : Activity() {
 
     fun reloadUi() = main.post { createWebView() }
 
-    fun applyTheme(dark: Boolean) = main.post {
-        val bg = if (dark) Color.rgb(0x02, 0x0B, 0x0B) else Color.rgb(0xD9, 0xE8, 0xE2)
+    fun applyTheme(theme: String) = main.post {
+        val dark = theme != "mint"
+        val bg = when (theme) {
+            "mint" -> Color.rgb(0xD9, 0xE8, 0xE2)
+            "cyber" -> Color.rgb(0x02, 0x0B, 0x0B)
+            else -> Color.rgb(0x01, 0x06, 0x14)
+        }
         root.setBackgroundColor(bg)
         web?.setBackgroundColor(bg)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
         val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
-        getSharedPreferences("console", MODE_PRIVATE).edit().putBoolean("dark", dark).apply()
+        getSharedPreferences("console", MODE_PRIVATE).edit().putString("nativeTheme", theme).apply()
     }
 
     fun haptic(kind: String) = main.post {

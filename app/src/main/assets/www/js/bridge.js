@@ -97,6 +97,17 @@
     reload() { IS_NATIVE ? NB.reload() : location.reload(); },
 
     ready() { IS_NATIVE && NB.ready(); },
+    // 時計 → OnePlus 時計（無ければ他の時計 → アラーム画面）、日付 → Google カレンダー
+    openClock() {
+      if (!IS_NATIVE) return mockToast('clock: com.oneplus.deskclock');
+      for (const p of ['com.oneplus.deskclock', 'com.google.android.deskclock', 'com.android.deskclock']) if (NB.launchPackage(p)) return;
+      NB.openAlarms();
+    },
+    openCalendar() {
+      if (!IS_NATIVE) return mockToast('calendar: com.google.android.calendar');
+      for (const p of ['com.google.android.calendar', 'com.oneplus.calendar']) if (NB.launchPackage(p)) return;
+      NB.openCalendarView();
+    },
     // ステータスバー/ナビバーのアイコン色と下地色をテーマに合わせる
     setTheme(name) { IS_NATIVE && NB.setTheme && NB.setTheme(name); },
     haptic(kind = 'tick') { IS_NATIVE ? NB.haptic(kind) : (navigator.vibrate && navigator.vibrate(kind === 'long' ? 30 : 6)); },
