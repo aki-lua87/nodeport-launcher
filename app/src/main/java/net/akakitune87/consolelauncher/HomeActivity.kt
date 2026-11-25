@@ -88,6 +88,7 @@ class HomeActivity : Activity() {
         setContentView(root)
 
         bridge = LauncherBridge(this)
+        NotifService.home = java.lang.ref.WeakReference(this)
         geo = GeoLocator(this)
         createWebView()
         addSafeTab()

@@ -540,13 +540,53 @@
     if (g) { const c = 2 * Math.PI * 38; g.setAttribute('stroke-dasharray', `${(q.v * c).toFixed(1)} ${c.toFixed(1)}`); g.classList.toggle('warn', q.warn); }
   }
 
+  // ---------------------------------------------------------------- 通知（概要の下段）
+  S.notif = { access: false, list: [] };
+  /** 経過時間の短い表記 */
+  function ago(t) {
+    const m = Math.floor((Date.now() - t) / 60000);
+    if (m < 1) return 'NOW';
+    if (m < 60) return m + '分';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + '時間';
+    return Math.floor(h / 24) + '日';
+  }
+  function loadNotifs() { S.notif = Bridge.getNotifications() || { access: false, list: [] }; }
+  /** 概要ページの通知一覧と左下の件数だけを描き直す（ページ全体は作り直さない） */
+  function renderNotifs(page = S.page) {
+    if (!page) return;
+    const box = page.querySelector('#nfList'); if (!box) return;
+    const { access, list = [] } = S.notif;
+    const num = page.querySelector('#nfNum'), lab = page.querySelector('#nfLab');
+    if (num) num.textContent = access ? String(list.length) : 'OFF';
+    if (lab) lab.textContent = access ? 'UNREAD' : 'TAP TO ALLOW';
+    const g = page.querySelector('#satNotif .g-val');
+    if (g) { const c = 2 * Math.PI * 38; g.setAttribute('stroke-dasharray', `${(Math.min(1, list.length / 10) * c).toFixed(1)} ${c.toFixed(1)}`); }
+    page.querySelector('#nfCnt').textContent = access && list.length ? String(list.length) : '';
+    page.querySelector('#nfClear').hidden = !access || !list.length;
+    if (!access) {
+      box.innerHTML = '<button class="nf-allow" id="nfAllow"><b>通知へのアクセスを許可</b><small>設定 →「Dashboard」を ON（内容は端末内で読むだけ）</small></button>';
+      $('#nfAllow', box).onclick = () => { haptic(); Bridge.openNotificationAccess(); };
+      return;
+    }
+    if (!list.length) { box.innerHTML = '<span class="empty-note">通知はありません</span>'; return; }
+    box.innerHTML = list.map((n) => `
+      <button class="nf-row" data-key="${esc(n.key)}">
+        <span class="nf-app">${esc(n.app)}</span>
+        <span class="nf-body">${n.title ? `<b>${esc(n.title)}</b>` : ''}${esc(n.text)}</span>
+        <span class="nf-t">${ago(n.time)}</span>
+      </button>`).join('');
+    box.querySelectorAll('.nf-row').forEach((r) => press(r,
+      () => { haptic(); logEv('NOTIFY', 'OPEN'); Bridge.openNotification(r.dataset.key); },
+      () => { r.classList.add('gone'); logEv('NOTIFY', 'DISMISS'); setTimeout(() => Bridge.dismissNotification(r.dataset.key), 180); }));
+  }
+
   function pOverview(el) {
     const d = S.device || {};
     const bat = d.battery || {}, net = d.network || {};
     const now = new Date();
     const dayV = (now.getHours() * 60 + now.getMinutes()) / 1440;
     const q = netQuality(net);
-    const recent = S.recent.map((k) => S.byKey.get(k)).filter(Boolean).slice(0, 10);
     const sat = (id, x, y, v, cls, top, val, lab, sub = '') => `
       <g class="sat" id="${id}" transform="translate(${x} ${y})">
         <circle class="sat-bg" r="44"/>${ring(v, 38, cls)}
@@ -572,7 +612,7 @@
             'BATTERY', `${bat.level ?? '--'}%`, bat.charging ? '⚡ ' + esc(bat.plugged || 'CHG') : 'DISCHARGE', bat.temp ? bat.temp.toFixed(1) + '°C' : '')}
           ${sat('satDate', 136, -106, dayV, '',
             `<tspan id="dY">${now.getFullYear()}</tspan>`, `<tspan id="dMD">${pad(now.getMonth() + 1)}/${pad(now.getDate())}</tspan>`, `<tspan id="dW">${DOW[now.getDay()]}</tspan>`, 'CALENDAR')}
-          ${sat('satFree', -136, 106, 0, '', 'SLOT 03', '--', 'EMPTY')}
+          ${sat('satNotif', -136, 106, 0, '', 'NOTIFY', '<tspan id="nfNum">--</tspan>', '<tspan id="nfLab">UNREAD</tspan>')}
           ${sat('satNet', 136, 106, q.v, q.warn ? 'warn' : '',
             `<tspan id="nType">${esc(net.type || '--')}</tspan>`, '<tspan id="nDown">↓--</tspan>', '<tspan id="nQual">' + esc(q.txt) + '</tspan>', '<tspan id="nUp">↑--</tspan>')}
         </svg>
@@ -580,15 +620,21 @@
           <button class="hc-t" id="hubClock">${pad(now.getHours())}<i>:</i>${pad(now.getMinutes())}</button>
         </div>
       </div>
-      <div class="ov-recent stg">
-        <div class="sec-h">RECENT <small>最近起動</small></div>
-        <div class="strip">${recent.length ? recent.map((a) => icoBtn(a)).join('') : '<span class="empty-note">まだ履歴がありません — ↓ APPS から起動するとここに並びます</span>'}</div>
+      <div class="ov-notif stg">
+        <div class="sec-h">NOTIFY <small>通知</small><b class="nf-cnt" id="nfCnt"></b><button class="nf-clear" id="nfClear">CLEAR</button></div>
+        <div class="nscroll" id="nfList"></div>
       </div>`;
     $('#hubClock', el).onclick = () => { haptic(); logEv('OPEN', 'CLOCK'); Bridge.openClock(); };
     $('#satDate', el).addEventListener('click', () => { haptic(); logEv('OPEN', 'CALENDAR'); Bridge.openCalendar(); });
     $('#satBat', el).addEventListener('click', () => { haptic(); Bridge.openSettings('battery'); });
     $('#satNet', el).addEventListener('click', () => { haptic(); Bridge.openSettings(net.type === 'CELL' ? 'network' : 'wifi'); });
-    bindAppButtons(el);
+    $('#satNotif', el).addEventListener('click', () => {
+      haptic();
+      if (!S.notif.access) return Bridge.openNotificationAccess();
+      $('#nfList', el).scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    $('#nfClear', el).onclick = () => { haptic(); Bridge.dismissAllNotifications(); logEv('NOTIFY', 'CLEAR_ALL'); };
+    renderNotifs(el);
     netPrev = null; pollNet();
     clearInterval(netTimer); netTimer = setInterval(pollNet, 2000);
   }
@@ -1147,6 +1193,7 @@
   const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   function tickClock() {
     const d = new Date();
+    if (d.getSeconds() === 0) renderNotifs();
     const hc = S.page && S.page.querySelector('.hc-t');
     if (hc) hc.innerHTML = `${pad(d.getHours())}<i>:</i>${pad(d.getMinutes())}`;
     const setT = (id, t) => { const e = S.page && S.page.querySelector(id); if (e && e.textContent !== t) e.textContent = t; };
@@ -1164,7 +1211,7 @@
 
   // ---------------------------------------------------------------- ジェスチャ: 地図を引っ張って隣のノードへ
   function bindGestures() {
-    let sx = 0, sy = 0, st = 0, edge = false, onTop = false, blocked = false;
+    let sx = 0, sy = 0, st = 0, edge = false, onTop = false, blocked = false, startEl = null;
     let mode = null, target = null, tdir = null, drag = [0, 0];
     const sheetOpen = () => !$('#sheet').classList.contains('hidden');
     const dir8 = (dx, dy) => {
@@ -1174,7 +1221,7 @@
     const hot = (key) => $('#links').querySelectorAll('.link').forEach((l) => l.classList.toggle('hot', l.dataset.dir === key));
 
     addEventListener('touchstart', (e) => {
-      const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
+      const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); startEl = e.target;
       edge = sx < 22; onTop = !!e.target.closest('#addr') || sy < 60;
       const hs = e.target.closest('.strip, .filters');
       blocked = !!e.target.closest('.seg, input, #rootMenu, #sheet, #dock.edit') || (!!hs && hs.scrollWidth > hs.clientWidth + 2);
@@ -1200,7 +1247,7 @@
           if (nb) {
             let ok = true;
             if (fx === 0) { // 縦方向はスクロールと競合するので端にいる時だけ
-              const sc = S.page.querySelector('.scroll') || S.page;
+              const sc = startEl?.closest?.('.nscroll') || S.page.querySelector('.scroll') || S.page;
               if (sc.scrollHeight > sc.clientHeight + 2) {
                 ok = fy > 0 ? sc.scrollTop <= 0 : sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
               }
@@ -1262,11 +1309,12 @@
       if (visible) {
         document.body.classList.remove('launching');
         if (S.screen === 'geo') requestLocation(false);
-        BG.start(); refreshDevice(); tickClock();
+        BG.start(); refreshDevice(); tickClock(); loadNotifs();
         if (S.screen === 'overview' || S.screen === 'device') refresh();
       } else BG.stop();
     });
     NativeEvents.on('location', onLocation);
+    NativeEvents.on('notifs', () => { loadNotifs(); renderNotifs(); });
     NativeEvents.on('favicon', () => { if (S.screen === 'geo' || S.screen === 'places') refresh(); });
     // 他アプリの共有から URL を受け取った → GEO へ移動して URL 登録シートを開く
     NativeEvents.on('share', ({ text, subject }) => {
@@ -1316,6 +1364,7 @@
 
     loadApps();
     refreshDevice();
+    loadNotifs();
     tickClock();
     setInterval(() => { if (!document.body.classList.contains('paused')) tickClock(); }, 1000);
     setInterval(() => {

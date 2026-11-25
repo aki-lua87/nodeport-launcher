@@ -261,6 +261,41 @@ class LauncherBridge(private val act: HomeActivity) {
             .put("voltage", i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0))
     }
 
+    // ---------- 通知 ----------
+
+    private val notifComponent get() = ComponentName(act, NotifService::class.java)
+
+    /** {access, list:[...]}。未許可なら access=false */
+    @JavascriptInterface
+    fun getNotifications(): String {
+        val nm = act.getSystemService(android.app.NotificationManager::class.java)
+        val access = nm.isNotificationListenerAccessGranted(notifComponent)
+        val svc = NotifService.get()
+        return JSONObject()
+            .put("access", access)
+            .put("connected", svc != null)
+            .put("list", if (access && svc != null) svc.listJson() else JSONArray())
+            .toString()
+    }
+
+    @JavascriptInterface
+    fun openNotification(key: String): Boolean {
+        val svc = NotifService.get() ?: return false
+        return svc.open(key) { pkg -> launchPackage(pkg) }
+    }
+
+    @JavascriptInterface
+    fun dismissNotification(key: String) { NotifService.get()?.dismiss(key) }
+
+    @JavascriptInterface
+    fun dismissAllNotifications() { NotifService.get()?.dismissAll() }
+
+    @JavascriptInterface
+    fun openNotificationAccess(): Boolean =
+        start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, notifComponent.flattenToString()))
+            || start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+
     /** 概要画面の通信速度表示用（2 秒ごとに呼ばれる軽い版） */
     @JavascriptInterface
     fun getNetInfo(): String = JSONObject()

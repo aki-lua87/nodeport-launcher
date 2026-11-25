@@ -53,6 +53,14 @@
 
   const mockStart = Date.now() - 3600e3 * 52;
   let mockBattery = 76;
+  const _now = Date.now();
+  let mockNotifs = [
+    { key: 'n1', pkg: 'com.discord', app: 'Discord', title: '#general', text: 'akira: 今日どうする？ 夜ならいけるよ', time: _now - 2 * 60e3 },
+    { key: 'n2', pkg: 'com.google.android.gm', app: 'Gmail', title: 'お届け予定のお知らせ', text: 'ご注文の商品は明日到着予定です', time: _now - 15 * 60e3 },
+    { key: 'n3', pkg: 'com.twitter.android', app: 'X', title: '', text: '○○さんがあなたのポストをいいねしました', time: _now - 62 * 60e3 },
+    { key: 'n4', pkg: 'com.discord', app: 'Discord', title: '#dev', text: 'bot: build passed (main)', time: _now - 3 * 3600e3 },
+    { key: 'n5', pkg: 'jp.naver.line.android', app: 'LINE', title: '家族', text: 'スタンプを送信しました', time: _now - 26 * 3600e3 },
+  ];
   let mockRx = 0, mockTx = 0;
   function mockDevice() {
     const t = Date.now() / 1000;
@@ -135,6 +143,24 @@
     deleteFavicon(id) { IS_NATIVE && NB.deleteFavicon(id); },
 
     getDeviceInfo() { return IS_NATIVE ? parse(NB.getDeviceInfo(), {}) : mockDevice(); },
+    // ---- 通知 ----
+    getNotifications() {
+      if (IS_NATIVE) return parse(NB.getNotifications(), { access: false, list: [] });
+      return { access: true, connected: true, list: mockNotifs };
+    },
+    openNotification(key) {
+      if (IS_NATIVE) return NB.openNotification(key);
+      mockNotifs = mockNotifs.filter((n) => n.key !== key); setTimeout(() => NativeEvents.emit('notifs', {}), 100); return true;
+    },
+    dismissNotification(key) {
+      if (IS_NATIVE) return NB.dismissNotification(key);
+      mockNotifs = mockNotifs.filter((n) => n.key !== key); setTimeout(() => NativeEvents.emit('notifs', {}), 100);
+    },
+    dismissAllNotifications() {
+      if (IS_NATIVE) return NB.dismissAllNotifications();
+      mockNotifs = []; setTimeout(() => NativeEvents.emit('notifs', {}), 100);
+    },
+    openNotificationAccess() { return IS_NATIVE ? NB.openNotificationAccess() : true; },
     /** 通信の種類・品質と累計通信量（速度は呼び出し側で差分から計算） */
     getNetInfo() {
       if (IS_NATIVE) return parse(NB.getNetInfo(), {});

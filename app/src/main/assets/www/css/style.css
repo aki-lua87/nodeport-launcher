@@ -620,6 +620,27 @@ body.launching #app { animation: launchOut .28s ease-in forwards; }
 .hc-t i { font-style: normal; animation: blink 1s steps(1) infinite; }
 .hc-b { font-family: var(--f-mono); font-size: 10px; color: var(--ink); }
 .ov-recent { margin-top: 4px; padding: 0 4px; }
+.p-overview .hub { flex: none; }
+.ov-notif { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 4px; }
+.ov-notif .sec-h { margin-top: 6px; }
+.nf-cnt { font-family: var(--f-mono); font-style: normal; font-size: 11px; color: var(--hi); order: 3; }
+.nf-clear { order: 4; font-family: var(--f-mono); font-style: normal; font-size: 9px; letter-spacing: .12em; padding: 3px 8px; border: 1px solid var(--line); color: var(--ink); }
+.nf-clear[hidden] { display: none; }
+.nf-clear:active { background: rgba(var(--c-rgb), .2); }
+.nscroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 3px; padding-bottom: 14px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 88%, transparent); mask-image: linear-gradient(to bottom, #000 88%, transparent); }
+.nscroll::-webkit-scrollbar { display: none; }
+.nf-row { flex: none; display: grid; grid-template-columns: 62px 1fr auto; align-items: baseline; gap: 8px; padding: 7px 8px; text-align: left;
+  background: rgba(var(--p-rgb), .55); border-left: 2px solid rgba(var(--c-rgb), .6); transition: opacity .18s, transform .18s; }
+.nf-row:active { background: rgba(var(--c-rgb), .18); }
+.nf-row.gone { opacity: 0; transform: translateX(-30px); }
+.nf-app { font-family: var(--f-mono); font-size: 9px; color: var(--ink); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-body { font-size: 12.5px; color: var(--hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nf-body b { font-weight: 700; margin-right: 6px; }
+.nf-t { font-family: var(--f-mono); font-size: 9px; color: var(--muted); }
+.nf-allow { display: grid; gap: 3px; padding: 12px; text-align: left; border: 1px dashed var(--line); }
+.nf-allow b { color: var(--hi); font-size: 13px; }
+.nf-allow small { font-family: var(--f-mono); font-size: 9px; color: var(--muted); }
 
 /* [-1,-1] 端末: リングゲージ */
 .gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 6px; margin-bottom: 4px; }
@@ -922,4 +943,3 @@ body[data-screen="geo"] #hud .r, body[data-screen="places"] #hud .r { animation-
 .ro-grip { font-size: 20px; color: var(--ink); padding: 4px 6px 4px 18px; margin: -8px -10px -8px 0; align-self: stretch; display: flex; align-items: center; touch-action: none; }
 .ro-row.dragging { z-index: 2; border-color: var(--ink); box-shadow: 0 0 14px rgba(var(--c-rgb), .55); background: rgba(var(--p-rgb), .95); }
 
-#satFree { cursor: default; opacity: .55; }
