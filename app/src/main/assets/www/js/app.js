@@ -815,6 +815,63 @@
       <span class="body">${placeIcon(p)}<span class="txt"><div class="name">${esc(placeLabel(p))}</div><div class="pkg">${esc(p.kind === 'url' ? p.url : (p.memo ? (placeApp(p)?.label || p.label) : p.pkg))}</div></span><span class="arrow">▶</span></span></button>`;
   }
 
+  /**
+   * レーダー上の配置。方角と距離で置いた後、近すぎる点どうしをまとめ、
+   * まとまり（同じ店に複数登録など）は中心のまわりに輪の形で散らして重ならないようにする。
+   */
+  function radarPoints(list, loc, R) {
+    const raw = list.map(({ p, d }) => {
+      const dx = (p.lng - loc.lng) * Math.cos(loc.lat * Math.PI / 180) * 111320;
+      const dy = (p.lat - loc.lat) * 110540;
+      const r = Math.min(1, d / R) * 40, ang = Math.atan2(dy, dx);
+      return { p, d, x: 50 + Math.cos(ang) * r, y: 50 - Math.sin(ang) * r };
+    });
+    const NEAR = 15; // % 以内は同じまとまり
+    const groups = [];
+    raw.forEach((pt) => {
+      const g = groups.find((gr) => Math.hypot(gr.x - pt.x, gr.y - pt.y) < NEAR);
+      if (g) { g.items.push(pt); g.x = g.items.reduce((s, i) => s + i.x, 0) / g.items.length; g.y = g.items.reduce((s, i) => s + i.y, 0) / g.items.length; }
+      else groups.push({ x: pt.x, y: pt.y, items: [pt] });
+    });
+    // まとまりごとに配置を決める（単独はそのまま / 複数は輪の形）
+    const nodes = [], decor = [];
+    groups.forEach((gr) => {
+      const n = gr.items.length;
+      if (n === 1) { nodes.push({ ...gr.items[0], mini: false }); return; }
+      const ring = Math.min(32, 10 + n * 2.6);
+      let cx = gr.x, cy = gr.y;
+      const off = Math.hypot(cx - 50, cy - 50);
+      if (off + ring > 44) { const k = Math.max(0, 44 - ring) / (off || 1); cx = 50 + (cx - 50) * k; cy = 50 + (cy - 50) * k; }
+      decor.push(`<span class="geo-ring" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%;width:${(ring * 2).toFixed(1)}%;height:${(ring * 2).toFixed(1)}%"></span>`);
+      decor.push(`<span class="geo-cnt" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%">${n}<small>${fmtDist(Math.min(...gr.items.map((i) => i.d)))}</small></span>`);
+      gr.items.forEach((it, i) => {
+        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+        nodes.push({ ...it, x: cx + Math.cos(a) * ring, y: cy + Math.sin(a) * ring, mini: true, i });
+      });
+    });
+    // それでも近すぎる点どうしを少しずつ押し離す（レーダーの円の内側に収める）
+    const MIN = 18; // アイコン＋ラベル 1 個分の間隔（% ）
+    for (let it = 0; it < 30; it++) {
+      let moved = false;
+      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+        const A = nodes[i], B = nodes[j];
+        let dx = B.x - A.x, dy = B.y - A.y, dd = Math.hypot(dx, dy);
+        if (dd >= MIN) continue;
+        if (dd < 0.01) { dx = Math.cos(i + j); dy = Math.sin(i + j); dd = 1; }
+        const push = (MIN - dd) / 2;
+        A.x -= dx / dd * push; A.y -= dy / dd * push; B.x += dx / dd * push; B.y += dy / dd * push;
+        moved = true;
+      }
+      nodes.forEach((n) => { const o = Math.hypot(n.x - 50, n.y - 50); if (o > 45) { n.x = 50 + (n.x - 50) * 45 / o; n.y = 50 + (n.y - 50) * 45 / o; } });
+      if (!moved) break;
+    }
+    let html = decor.join('');
+    nodes.forEach(({ p, d, x, y, mini, i }) => {
+      html += `<button class="geo-pt${mini ? ' mini' : ''}" data-id="${esc(p.id)}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%${mini ? `;animation-delay:${0.35 + i * 0.04}s` : ''}">${placeIcon(p)}<span>${esc(placeLabel(p))}</span>${mini ? '' : `<small>${fmtDist(d)}</small>`}</button>`;
+    });
+    return html;
+  }
+
   function pGeo(el) {
     const g = S.geo, near = nearbyPlaces(), sug = geoSuggestions(near);
     const R = S.geoRadius || Math.max(500, ...near.map((x) => x.d)) * 1.1;
@@ -826,13 +883,7 @@
     head(sc, { en: 'NODE://GEO', jp: '現在地', sub, align: 'center', count: g.loc ? near.length : null });
 
     // レーダー: 中心が自分、登録地点を方角と距離で配置
-    const pts = g.loc ? near.slice(0, 12).map(({ p, d }) => {
-      const dx = (p.lng - g.loc.lng) * Math.cos(g.loc.lat * Math.PI / 180) * 111320;
-      const dy = (p.lat - g.loc.lat) * 110540;
-      const r = Math.min(1, d / R) * 40, ang = Math.atan2(dy, dx);
-      const x = 50 + Math.cos(ang) * r, y = 50 - Math.sin(ang) * r;
-      return `<button class="geo-pt" data-id="${esc(p.id)}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">${placeIcon(p)}<span>${esc(placeLabel(p))}</span><small>${fmtDist(d)}</small></button>`;
-    }).join('') : '';
+    const pts = g.loc ? radarPoints(near.slice(0, 16), g.loc, R) : '';
     sc.insertAdjacentHTML('beforeend', `
       <div class="geo-radar stg ${g.state === 'locating' ? 'locating' : ''} ${g.loc ? '' : 'nofix'}">
         <div class="sweep"></div><div class="gr r1"></div><div class="gr r2"></div><div class="gr r3"></div>
@@ -845,7 +896,7 @@
         <button class="seg-btn" id="gAdd">＋ 登録</button>
       </div>`);
     if (g.loc) {
-      sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">NEARBY <small>近くの登録 ${near.length}件</small></div>` +
+      sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">NEARBY <small>この周辺（半径 ${S.geoRadius ? fmtDist(S.geoRadius) : '∞'} 内）${near.length}件</small></div>` +
         (near.length ? `<div class="rows stg">${near.map(({ p, d }) => placeRow(p, fmtDist(d))).join('')}</div>`
           : '<p class="note stg">この周辺に登録はありません —「＋ 登録」で現在地に紐づけられます</p>'));
       if (sug.length) {
@@ -854,7 +905,7 @@
       }
     }
     const all = [...S.places].sort((a, b) => b.created - a.created);
-    sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">PLACES <small>登録済み ${all.length}件 · 長押しで編集</small></div>` +
+    sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">ALL PLACES <small>全地点の登録 ${all.length}件 · 長押しで編集・削除</small></div>` +
       (all.length ? `<div class="rows stg">${all.map((p) => placeRow(p, g.loc ? fmtDist(distM(g.loc, p)) : '--')).join('')}</div>`
         : '<p class="note stg">まだ登録がありません。アプリの長押しメニューや、他アプリの「共有 → 現在地に登録」からも追加できます</p>'));
 

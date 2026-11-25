@@ -888,3 +888,11 @@ html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient
 /* 危険な操作（削除など）はダーク系テーマでも赤く */
 .dark #shBody .act.red { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 12px rgba(255, 70, 60, .4); }
 .dark #shBody .act.red small { color: #fff; }
+
+/* レーダー: 同じ地点に複数登録がある時のまとまり表示 */
+.geo-ring { position: absolute; translate: -50% -50%; border-radius: 50%; border: 1px dashed rgba(var(--i-rgb), .45); pointer-events: none; }
+.geo-cnt { position: absolute; translate: -50% -50%; display: grid; justify-items: center; font-family: var(--f-big); font-weight: 700; font-size: 16px; line-height: 1; color: var(--hi); text-shadow: var(--glow, none); pointer-events: none; }
+.geo-cnt small { font-family: var(--f-mono); font-weight: 400; font-size: 8px; color: var(--muted); }
+.geo-pt.mini { width: 52px; }
+.geo-pt.mini img, .geo-pt.mini .glyph { width: 28px; height: 28px; border-radius: 8px; }
+.geo-pt.mini span { max-width: 52px; font-size: 8px; }
