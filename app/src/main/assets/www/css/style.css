@@ -901,3 +901,6 @@ html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient
 .geo-radar.locating .geo-you { animation-duration: .7s; }
 .geo-radar.nofix .geo-you { opacity: .4; }
 .geo-empty { text-align: center; }
+
+/* GEO / PLACES では背景 HUD のリングも回さない（レーダーと紛らわしいため） */
+body[data-screen="geo"] #hud .r, body[data-screen="places"] #hud .r { animation-play-state: paused; }

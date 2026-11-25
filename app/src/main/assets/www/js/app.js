@@ -477,7 +477,7 @@
     const sc = $('.scroll', el);
     head(sc, { en: 'NODE://APPS', jp: 'アプリ', sub: 'ALL INSTALLED ACTIVITIES', count: S.apps.length });
     sc.insertAdjacentHTML('beforeend', `
-      <div class="search stg"><span class="no">⌕</span><input id="q" type="search" placeholder="アプリを検索" value="${esc(S.query)}" autocomplete="off"><span class="count" id="qc"></span></div>
+      <div class="search stg"><input id="q" type="search" placeholder="アプリを検索" value="${esc(S.query)}" autocomplete="off"><span class="count" id="qc"></span></div>
       <div class="filters stg">${cats.map((c) => `<button data-c="${c}" class="${c === S.filter ? 'on' : ''}">${c}</button>`).join('')}</div>
       <div class="rows stg" id="appRows"></div>`);
     const q = $('#q', sc);
@@ -844,7 +844,8 @@
       const off = Math.hypot(cx - 50, cy - 50);
       if (off + ring > 44) { const k = Math.max(0, 44 - ring) / (off || 1); cx = 50 + (cx - 50) * k; cy = 50 + (cy - 50) * k; }
       decor.push(`<span class="geo-ring" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%;width:${(ring * 2).toFixed(1)}%;height:${(ring * 2).toFixed(1)}%"></span>`);
-      decor.push(`<span class="geo-cnt" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%">${n}<small>${fmtDist(Math.min(...gr.items.map((i) => i.d)))}</small></span>`);
+      // 中心（自分の位置）と重なる時は件数表示を出さない
+      if (Math.hypot(cx - 50, cy - 50) > 8) decor.push(`<span class="geo-cnt" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%">${n}<small>${fmtDist(Math.min(...gr.items.map((i) => i.d)))}</small></span>`);
       gr.items.forEach((it, i) => {
         const a = (i / n) * Math.PI * 2 - Math.PI / 2;
         nodes.push({ ...it, x: cx + Math.cos(a) * ring, y: cy + Math.sin(a) * ring, mini: true, i });
@@ -934,7 +935,7 @@
     head(sc, { en: 'NODE://GEO/PLACES', jp: '登録地点', sub: 'TAP → EDIT · 全地点の登録を管理', count: S.places.length });
     S.placeSort ||= 'near';
     sc.insertAdjacentHTML('beforeend', `
-      <div class="search stg"><span class="no">⌕</span><input id="pq" type="search" placeholder="名前・メモ・URL で絞り込み" value="${esc(S.placeQuery || '')}" autocomplete="off"><span class="count" id="pqc"></span></div>
+      <div class="search stg"><input id="pq" type="search" placeholder="名前・メモ・URL で絞り込み" value="${esc(S.placeQuery || '')}" autocomplete="off"><span class="count" id="pqc"></span></div>
       <div class="geo-ctl stg" style="justify-content:flex-start">
         <div class="seg" id="pSort">${PLACE_SORTS.map(([v, l]) => `<button data-v="${v}" class="${S.placeSort === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         <button class="seg-btn" id="pAdd">＋ 登録</button>

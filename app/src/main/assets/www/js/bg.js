@@ -194,14 +194,13 @@ void main(){
       float thin = smoothstep(.12, .0, abs(fract(uv.x * 46.) - .5));
       lay += seg * thin * .5 * uScene.x;
     }
-    // radar: 同心円 + 回転スイープ（端末）
+    // radar: 同心円（GEO）
     if (uScene.y > .001) {
       vec2 rp = (uv - vec2(.5, .55)) * vec2(asp, 1.);
       float d = length(rp);
       float a = atan(rp.y, rp.x);
       float rings = smoothstep(.004, .0, abs(fract(d * 7.) - .5) - .47) * smoothstep(.75, .1, d);
-      float sweep = pow(max(0., 1. - fract((a / 6.2832) - uTime * .12)), 8.) * smoothstep(.75, .05, d);
-      lay += (rings * .35 + sweep * .55) * uScene.y;
+      lay += rings * .35 * uScene.y;   // 回転スイープは廃止（同心円のみ）
     }
     // grid: 細かい方眼（設定）
     if (uScene.z > .001) {
