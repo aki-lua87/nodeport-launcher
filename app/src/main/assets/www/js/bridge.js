@@ -53,6 +53,7 @@
 
   const mockStart = Date.now() - 3600e3 * 52;
   let mockBattery = 76;
+  let mockRx = 0, mockTx = 0;
   function mockDevice() {
     const t = Date.now() / 1000;
     return {
@@ -61,7 +62,7 @@
       ram: { total: 16e9, avail: 6.1e9 + Math.sin(t / 3) * 4e8, low: false },
       storage: { total: 256e9, avail: 98.4e9 },
       battery: { level: mockBattery, charging: false, plugged: 'NONE', temp: 31.4 + Math.sin(t / 7), voltage: 4012 },
-      network: { type: 'WIFI', downKbps: 286000, upKbps: 48000, metered: false },
+      network: { type: 'WIFI', level: 3, rssi: -58, validated: true, downKbps: 286000, upKbps: 48000, metered: false },
       traffic: { rx: 8.2e9 + t * 2e4, tx: 1.1e9 + t * 4e3 },
       screen: { w: 1280, h: 2856, dpi: 480 },
     };
@@ -134,6 +135,12 @@
     deleteFavicon(id) { IS_NATIVE && NB.deleteFavicon(id); },
 
     getDeviceInfo() { return IS_NATIVE ? parse(NB.getDeviceInfo(), {}) : mockDevice(); },
+    /** 通信の種類・品質と累計通信量（速度は呼び出し側で差分から計算） */
+    getNetInfo() {
+      if (IS_NATIVE) return parse(NB.getNetInfo(), {});
+      mockRx += Math.random() * 400e3; mockTx += Math.random() * 40e3;
+      return { network: mockDevice().network, rx: mockRx, tx: mockTx, t: performance.now() };
+    },
 
     getPref(key, fallback) {
       const raw = IS_NATIVE ? NB.getPref(key) : (() => { try { return localStorage.getItem('console.' + key); } catch { return null; } })();

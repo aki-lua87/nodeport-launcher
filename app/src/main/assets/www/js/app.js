@@ -122,7 +122,6 @@
     list.sort((a, b) => a.label.localeCompare(b.label, 'ja'));
     S.apps = list;
     S.byKey = new Map(list.map((a) => [keyOf(a), a]));
-    $('#mApps').textContent = list.length;
     if (!S.dock) {
       const want = ['chrome', 'gm', 'camera', 'maps', 'discord', 'line'];
       S.dock = [];
@@ -206,6 +205,14 @@
           save('dock'); renderDock(); closeSheet(); logEv(inDock ? 'UNDOCK' : 'DOCK', a.pkg);
         });
         if (inDock) act(b, 'ドックを並べ替え', 'REORDER', () => { closeSheet(); setDockEdit(true); });
+        const inF = S.screen === 'folder' ? curFolder() : null;
+        if (inF && inF.apps.includes(k)) {
+          act(b, `フォルダ「${inF.name}」から外す`, 'REMOVE', () => {
+            inF.apps = inF.apps.filter((x) => x !== k); save('folders'); closeSheet(); refresh();
+            logEv('STACK_OUT', inF.name); toast('フォルダから外しました');
+          });
+          if (inF.apps.length > 1) act(b, 'フォルダ内を並べ替え', 'REORDER', () => folderAppsOrder(inF));
+        }
         act(b, 'フォルダに追加 / 移動', 'STACK', () => folderPicker(a));
         act(b, '現在地に登録', 'GEO', () => memoSheet(a));
         act(b, 'アプリ情報', 'APP INFO', () => { closeSheet(); Bridge.openAppInfo(a); });
@@ -266,11 +273,83 @@
             },
           });
         });
+        if (f.apps.length > 1) act(b, 'フォルダ内のアプリを並べ替え', 'REORDER APPS', () => folderAppsOrder(f));
+        if (S.folders.length > 1) act(b, 'フォルダの順番を並べ替え', 'REORDER STACKS', () => foldersOrder());
         act(b, 'フォルダを削除（アプリは消えません）', 'DELETE', () => {
           S.folders = S.folders.filter((x) => x !== f); save('folders'); closeSheet(); logEv('STACK_DEL', f.name);
           if (S.folderId === f.id) { S.folderId = null; if (S.screen === 'folder') return go('folders'); }
           refresh(); renderLinks();
         }, 'red');
+      },
+    });
+  }
+
+  /** 縦リストをドラッグで並べ替えるシート。並びが変わるたびに onChange(keys) を呼ぶ */
+  function reorderSheet({ title, sub, img = '', items, onChange }) {
+    openSheet({
+      title, sub, img,
+      body: (b) => {
+        const list = document.createElement('div');
+        list.className = 'ro-list';
+        list.innerHTML = items.map((it, i) => `
+          <div class="ro-row" data-k="${esc(it.k)}">
+            <span class="ro-no">${pad(i + 1)}</span>
+            ${it.img ? `<img src="${esc(it.img)}" alt="">` : '<span class="ro-dot"></span>'}
+            <span class="ro-name">${esc(it.label)}</span>
+            <span class="ro-grip">≡</span>
+          </div>`).join('');
+        b.appendChild(list);
+        const renum = () => list.querySelectorAll('.ro-no').forEach((n, i) => { n.textContent = pad(i + 1); });
+        list.querySelectorAll('.ro-row').forEach((el) => {
+          let startY = 0, dragging = false;
+          const grip = el.querySelector('.ro-grip'); // つまみで並べ替え（行の他の部分は通常スクロール）
+          grip.addEventListener('pointerdown', (e) => {
+            dragging = true; startY = e.clientY;
+            grip.setPointerCapture(e.pointerId); el.classList.add('dragging'); haptic();
+          });
+          grip.addEventListener('pointermove', (e) => {
+            if (!dragging) return;
+            let dy = e.clientY - startY;
+            const next = el.nextElementSibling, prev = el.previousElementSibling;
+            if (next && dy > (next.offsetTop - el.offsetTop) / 2) {
+              const slot = next.offsetTop - el.offsetTop;
+              list.insertBefore(next, el); startY += slot; dy -= slot; haptic(); renum();
+            } else if (prev && dy < -(el.offsetTop - prev.offsetTop) / 2) {
+              const slot = el.offsetTop - prev.offsetTop;
+              list.insertBefore(el, prev); startY -= slot; dy += slot; haptic(); renum();
+            }
+            el.style.transform = `translateY(${dy}px)`;
+          });
+          const end = () => {
+            if (!dragging) return;
+            dragging = false; el.classList.remove('dragging'); el.style.transform = '';
+            onChange([...list.querySelectorAll('.ro-row')].map((r) => r.dataset.k));
+          };
+          grip.addEventListener('pointerup', end);
+          grip.addEventListener('pointercancel', end);
+        });
+        act(b, '完了', 'DONE', () => { closeSheet(); refresh(); renderLinks(); });
+      },
+    });
+  }
+  function foldersOrder() {
+    reorderSheet({
+      title: 'フォルダの並べ替え', sub: 'DRAG ≡ TO REORDER',
+      items: S.folders.map((f) => ({ k: f.id, label: `${f.name}（${f.apps.length}）` })),
+      onChange: (keys) => {
+        const by = new Map(S.folders.map((f) => [f.id, f]));
+        S.folders = keys.map((k) => by.get(k)).filter(Boolean); save('folders'); logEv('STACK_SORT', '');
+      },
+    });
+  }
+  function folderAppsOrder(f) {
+    const known = f.apps.filter((k) => S.byKey.has(k));
+    reorderSheet({
+      title: f.name, sub: 'アプリの並べ替え · DRAG ≡',
+      items: known.map((k) => { const a = S.byKey.get(k); return { k, label: a.label, img: Bridge.iconUrl(a) }; }),
+      onChange: (keys) => {
+        // アンインストール済みなど表示外のキーは末尾に残す
+        f.apps = [...keys, ...f.apps.filter((k) => !keys.includes(k))]; save('folders'); logEv('STACK_SORT', f.name);
       },
     });
   }
@@ -424,50 +503,92 @@
   }
 
   // ---------------------------------------------------------------- [0,0] 概要: 中央ハブ
+  const QUAL = ['NONE', 'POOR', 'FAIR', 'GOOD', 'EXCELLENT'];
+  /** bytes/s → 表示用 */
+  function fmtRate(bps) {
+    if (!(bps >= 0)) return '--';
+    if (bps < 1000) return Math.round(bps) + 'B';
+    if (bps < 1e6) return (bps / 1e3).toFixed(bps < 1e4 ? 1 : 0) + 'K';
+    return (bps / 1e6).toFixed(bps < 1e7 ? 1 : 0) + 'M';
+  }
+  function netQuality(n) {
+    if (!n || n.type === 'OFFLINE') return { txt: 'OFFLINE', v: 0, warn: true };
+    if (n.validated === false) return { txt: 'NO INTERNET', v: 0, warn: true };
+    if (!(n.level >= 0)) return { txt: 'SIGNAL --', v: 0, warn: false };
+    return { txt: QUAL[n.level], v: n.level / 4, warn: n.level <= 1 };
+  }
+  let netPrev = null, netTimer = 0;
+  /** 概要画面の通信速度を 2 秒ごとに更新（概要を表示中のみ） */
+  function pollNet() {
+    const page = S.page;
+    if (S.screen !== 'overview' || !page || document.body.classList.contains('paused')) { netPrev = null; return; }
+    const cur = Bridge.getNetInfo();
+    if (!cur || cur.rx == null) return;
+    const n = cur.network || {}, q = netQuality(n);
+    let down = NaN, up = NaN;
+    if (netPrev && cur.t > netPrev.t && cur.rx >= netPrev.rx) {
+      const dt = (cur.t - netPrev.t) / 1000;
+      down = (cur.rx - netPrev.rx) / dt; up = (cur.tx - netPrev.tx) / dt;
+    }
+    netPrev = cur;
+    const set = (sel, t) => { const e = page.querySelector(sel); if (e) e.textContent = t; };
+    set('#nType', n.type || '--');
+    set('#nDown', '↓' + fmtRate(down));
+    set('#nUp', '↑' + fmtRate(up) + '/s');
+    set('#nQual', q.txt);
+    const g = page.querySelector('#satNet .g-val');
+    if (g) { const c = 2 * Math.PI * 38; g.setAttribute('stroke-dasharray', `${(q.v * c).toFixed(1)} ${c.toFixed(1)}`); g.classList.toggle('warn', q.warn); }
+  }
+
   function pOverview(el) {
     const d = S.device || {};
-    const bat = d.battery || {}, ram = d.ram || {}, st = d.storage || {}, net = d.network || {};
-    const ramUsed = ram.total ? 1 - ram.avail / ram.total : 0;
-    const stUsed = st.total ? 1 - st.avail / st.total : 0;
-    const up = d.uptimeMs || 0;
+    const bat = d.battery || {}, net = d.network || {};
     const now = new Date();
+    const dayV = (now.getHours() * 60 + now.getMinutes()) / 1440;
+    const q = netQuality(net);
     const recent = S.recent.map((k) => S.byKey.get(k)).filter(Boolean).slice(0, 10);
-    const sat = (x, y, v, val, lab, cls = '') => `
-      <g class="sat" transform="translate(${x} ${y})">
-        <circle class="sat-bg" r="40"/>${ring(v, 34, cls)}
-        <circle class="sat-dash" r="44"/>
-        <text class="sat-v" y="4">${val}</text><text class="sat-l" y="20">${lab}</text>
+    const sat = (id, x, y, v, cls, top, val, lab, sub = '') => `
+      <g class="sat" id="${id}" transform="translate(${x} ${y})">
+        <circle class="sat-bg" r="44"/>${ring(v, 38, cls)}
+        <circle class="sat-dash" r="48"/>
+        <text class="sat-l" y="-18">${top}</text>
+        <text class="sat-v" y="5">${val}</text>
+        <text class="sat-l" y="19">${lab}</text>
+        ${sub ? `<text class="sat-s" y="29">${sub}</text>` : ''}
       </g>`;
     el.innerHTML = `
       <div class="hub stg">
-        <svg viewBox="-190 -170 380 340" class="hub-svg">
-          <g class="links-l"><path d="M0 0 L-120 -98"/><path d="M0 0 L120 -98"/><path d="M0 0 L-128 96"/><path d="M0 0 L128 96"/></g>
+        <svg viewBox="-190 -160 380 300" class="hub-svg">
+          <g class="links-l"><path d="M0 0 L-128 -100"/><path d="M0 0 L128 -100"/></g>
           <g class="core">
             <circle class="c-glow" r="104"/>
             <circle class="c-ring" r="112"/>
             <g class="c-spin"><circle class="c-dash" r="122"/></g>
             <g class="c-spin2"><circle class="c-arc" r="132" pathLength="100"/></g>
-            ${ring((bat.level || 0) / 100, 96, bat.level < 20 ? 'warn' : '')}
+            ${ring(dayV, 96)}
             <circle class="c-in" r="84"/>
           </g>
-          ${sat(-128, -104, ramUsed, Math.round(ramUsed * 100) + '%', 'MEMORY', ramUsed > .85 ? 'warn' : '')}
-          ${sat(128, -104, stUsed, Math.round(stUsed * 100) + '%', 'STORAGE', stUsed > .9 ? 'warn' : '')}
-          ${sat(-136, 102, Math.min(1, up / 3600e3 / 72), Math.floor(up / 3600e3) + 'h', 'UPTIME')}
-          ${sat(136, 102, Math.min(1, (net.downKbps || 0) / 500000), esc(net.type || '--'), 'LINK')}
+          ${sat('satBat', -136, -106, (bat.level || 0) / 100, bat.level < 20 ? 'warn' : '',
+            'BATTERY', `${bat.level ?? '--'}%`, bat.charging ? '⚡ ' + esc(bat.plugged || 'CHG') : 'DISCHARGE', bat.temp ? bat.temp.toFixed(1) + '°C' : '')}
+          ${sat('satNet', 136, -106, q.v, q.warn ? 'warn' : '',
+            `<tspan id="nType">${esc(net.type || '--')}</tspan>`, '<tspan id="nDown">↓--</tspan>', '<tspan id="nQual">' + esc(q.txt) + '</tspan>', '<tspan id="nUp">↑--</tspan>')}
         </svg>
-        <button class="hub-center" id="hubClock">
-          <span class="hc-l">NODE//00 CORE</span>
-          <span class="hc-t">${pad(now.getHours())}<i>:</i>${pad(now.getMinutes())}</span>
-          <span class="hc-b">${bat.charging ? '⚡' : 'BAT'} ${bat.level ?? '--'}%</span>
-        </button>
+        <div class="hub-center">
+          <button class="hc-t" id="hubClock">${pad(now.getHours())}<i>:</i>${pad(now.getMinutes())}</button>
+          <button class="hc-d" id="hubDate"><span class="y">${now.getFullYear()}</span><b>${pad(now.getMonth() + 1)}/${pad(now.getDate())}</b><span class="w">${DOW[now.getDay()]}</span></button>
+        </div>
       </div>
       <div class="ov-recent stg">
         <div class="sec-h">RECENT <small>最近起動</small></div>
         <div class="strip">${recent.length ? recent.map((a) => icoBtn(a)).join('') : '<span class="empty-note">まだ履歴がありません — ↓ APPS から起動するとここに並びます</span>'}</div>
       </div>`;
-    $('#hubClock', el).onclick = () => { haptic(); Bridge.openClock(); };
-    el.querySelectorAll('.sat').forEach((s) => s.addEventListener('click', () => go('device')));
+    $('#hubClock', el).onclick = () => { haptic(); logEv('OPEN', 'CLOCK'); Bridge.openClock(); };
+    $('#hubDate', el).onclick = () => { haptic(); logEv('OPEN', 'CALENDAR'); Bridge.openCalendar(); };
+    $('#satBat', el).addEventListener('click', () => { haptic(); Bridge.openSettings('battery'); });
+    $('#satNet', el).addEventListener('click', () => { haptic(); Bridge.openSettings(net.type === 'CELL' ? 'network' : 'wifi'); });
     bindAppButtons(el);
+    netPrev = null; pollNet();
+    clearInterval(netTimer); netTimer = setInterval(pollNet, 2000);
   }
 
   // ---------------------------------------------------------------- [0,+1] アプリ
@@ -549,7 +670,6 @@
     head(sc, { en: 'NODE://SYS/CONFIG', jp: '設定', sub: 'SYSTEM LINKS · LAUNCHER CONFIG' });
     sc.insertAdjacentHTML('beforeend', `
       <div class="sec-h stg">LAUNCHER <small>このランチャー</small></div>
-      <div class="opt stg"><div><b>ランチャー名</b><small>左上のタイトル</small></div><button class="seg-btn" id="titleBtn">${esc(S.title)} ✎</button></div>
       <div class="opt stg"><div><b>テーマ</b><small>見た目の切り替え</small></div>${seg('thSeg', [['mint', 'MINT'], ['cyber', 'CYBER'], ['node', 'NODE']], S.theme)}</div>
       <div class="opt stg"><div><b>背景エフェクト</b><small>LOW ほど電池にやさしい</small></div>${seg('fxSeg', [['high', 'HIGH'], ['mid', 'MID'], ['low', 'LOW'], ['off', 'OFF']], S.fx)}</div>
       <div class="opt stg"><div><b>触覚フィードバック</b><small>タップ時の振動</small></div>${seg('hpSeg', [['1', 'ON'], ['0', 'OFF']], S.haptics ? '1' : '0')}</div>
@@ -566,21 +686,10 @@
         <button class="row" id="sReload"><span class="lab"><b>RELOAD</b><small>UI</small></span>
           <span class="body"><span class="txt"><div class="name">UI を再読み込み</div><div class="pkg">${Bridge.isNative ? 'NATIVE BRIDGE CONNECTED' : 'BROWSER MOCK MODE'}</div></span><span class="arrow">↻</span></span></button>
       </div>
-      <p class="note stg">画面左下の小さな「SAFE」タブを長押ししても、いつでもセーフモードに入れます（UI が固まっていても有効）。</p>`);
+      <p class="note stg">上部のアドレスバー（node://…）や画面左下の小さな「SAFE」タブを長押ししても、いつでもセーフモードに入れます（UI が固まっていても有効）。</p>`);
     const bindSeg = (id, fn) => sc.querySelectorAll(`#${id} button`).forEach((b) => b.onclick = () => {
       fn(b.dataset.v); haptic();
       sc.querySelectorAll(`#${id} button`).forEach((x) => x.classList.toggle('on', x === b));
-    });
-    $('#titleBtn', sc).onclick = () => openSheet({
-      title: 'ランチャー名', sub: 'TITLE',
-      body: (bd) => {
-        const inp = document.createElement('input'); inp.value = S.title; inp.maxLength = 16; bd.appendChild(inp);
-        ['DASHBOARD', 'NEXUS', 'SECTION', 'DIVE', 'CORE'].forEach((n) => act(bd, n, 'PRESET', () => { inp.value = n; }));
-        act(bd, '保存', 'SAVE', () => {
-          S.title = (inp.value.trim() || 'DASHBOARD').toUpperCase(); save('title');
-          $('#logo').textContent = S.title; closeSheet(); refresh();
-        });
-      },
     });
     bindSeg('thSeg', (v) => { if (v !== S.theme) { applyTheme(v, { animate: true }); save('theme'); logEv('THEME', v.toUpperCase()); } });
     bindSeg('fxSeg', (v) => { S.fx = v; save('fx'); BG.setQuality(v); logEv('FX', v.toUpperCase()); });
@@ -595,7 +704,7 @@
   function pFolders(el) {
     el.innerHTML = '<div class="scroll"></div>';
     const sc = $('.scroll', el);
-    head(sc, { en: 'NODE://STACK', jp: 'フォルダ', sub: 'TAP → ENTER STACK · HOLD → EDIT', align: 'center', count: S.folders.length });
+    head(sc, { en: 'NODE://STACK', jp: 'フォルダ', sub: 'TAP → ENTER · HOLD → EDIT / REORDER', align: 'center', count: S.folders.length });
     const cloud = document.createElement('div');
     cloud.className = 'bubbles';
     S.folders.forEach((f, i) => {
@@ -1031,18 +1140,15 @@
   // ---------------------------------------------------------------- 端末情報・時計
   function refreshDevice() {
     S.device = Bridge.getDeviceInfo();
-    const b = S.device.battery || {};
-    $('#mBat').textContent = (b.level ?? '--') + (b.charging ? '+' : '');
+
   }
   const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   function tickClock() {
     const d = new Date();
-    $('#dY').textContent = d.getFullYear();
-    $('#dMD').textContent = `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
-    $('#dW').textContent = DOW[d.getDay()];
-    $('#dT').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
     const hc = S.page && S.page.querySelector('.hc-t');
     if (hc) hc.innerHTML = `${pad(d.getHours())}<i>:</i>${pad(d.getMinutes())}`;
+    const hd = S.page && S.page.querySelector('.hc-d');
+    if (hd) hd.innerHTML = `<span class="y">${d.getFullYear()}</span><b>${pad(d.getMonth() + 1)}/${pad(d.getDate())}</b><span class="w">${DOW[d.getDay()]}</span>`;
   }
 
   function buildTicks() {
@@ -1067,7 +1173,7 @@
 
     addEventListener('touchstart', (e) => {
       const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
-      edge = sx < 22; onTop = !!e.target.closest('#top, #addr');
+      edge = sx < 22; onTop = !!e.target.closest('#addr') || sy < 60;
       const hs = e.target.closest('.strip, .filters');
       blocked = !!e.target.closest('.seg, input, #rootMenu, #sheet, #dock.edit') || (!!hs && hs.scrollWidth > hs.clientWidth + 2);
       mode = null; target = null; drag = [0, 0];
@@ -1143,7 +1249,6 @@
       if (!S.device) return;
       const was = S.device.battery?.charging;
       S.device.battery = b;
-      $('#mBat').textContent = b.level + (b.charging ? '+' : '');
       if (was !== undefined && was !== b.charging) logEv(b.charging ? 'POWER_IN' : 'POWER_OUT', b.plugged);
     });
     NativeEvents.on('apps', (e) => {
@@ -1191,16 +1296,12 @@
     BG.quality = S.fx;
     BG.init($('#bg'));
     applyTheme(S.theme);
-    $('#logo').textContent = S.title;
     bindNative();
     bindGestures();
 
-    // 左上タイトル: タップで概要へ / 長押しでセーフモード（脱出経路）
-    press($('#rootBtn'), () => { haptic(); if (S.screen !== 'overview') go('overview'); }, escapeToStock);
+    // アドレスバー: タップで概要へ / 長押しでセーフモード（脱出経路）
+    press($('#addr'), () => { haptic(); if (S.screen !== 'overview') go('overview'); }, escapeToStock);
     $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
-    // 時計 → 時計アプリ / 日付 → カレンダー
-    $('#dT').onclick = () => { haptic(); logEv('OPEN', 'CLOCK'); Bridge.openClock(); };
-    $('#datebox .date').onclick = () => { haptic(); logEv('OPEN', 'CALENDAR'); Bridge.openCalendar(); };
 
     // PC 確認用: 矢印キー / テンキー配置 (7=↖ 9=↗ 2=↓ 8=↑ 1=↙ 3=↘)
     const KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], 7: [-1, -1], 9: [1, -1], 1: [-1, 1], 3: [1, 1], 8: [0, -1], 2: [0, 1], q: [-1, -1], e: [1, -1], z: [-1, 1], c: [1, 1] };

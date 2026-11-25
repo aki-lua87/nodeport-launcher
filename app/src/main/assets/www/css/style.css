@@ -477,7 +477,7 @@ body.launching #app { animation: launchOut .28s ease-in forwards; }
 
 /* アドレスバー */
 #addr {
-  display: flex; align-items: center; gap: 1px; margin: 8px 0 2px; height: 22px; padding: 0 8px;
+  display: flex; align-items: center; gap: 1px; margin: 2px 0 2px; height: 24px; padding: 0 8px; cursor: pointer;
   font-family: var(--f-mono); font-size: 11px; color: var(--ink); white-space: nowrap; overflow: hidden;
   background: rgba(var(--p-rgb), .55); border: 1px solid var(--line); border-left: 3px solid var(--ink);
   transition: box-shadow .2s;
@@ -601,13 +601,20 @@ body.launching #app { animation: launchOut .28s ease-in forwards; }
 .sat-bg { fill: rgba(var(--p-rgb), .82); stroke: rgba(var(--i-rgb), .3); }
 .sat .g-track, .sat .g-val { stroke-width: 4; }
 .sat-dash { fill: none; stroke: rgba(var(--i-rgb), .4); stroke-dasharray: 1 5; stroke-width: 2; }
-.sat-v { font-family: var(--f-big); font-weight: 700; font-size: 17px; fill: var(--hi); text-anchor: middle; }
+.sat-v { font-family: var(--f-big); font-weight: 700; font-size: 16px; fill: var(--hi); text-anchor: middle; }
 .sat-l { font-family: var(--f-mono); font-size: 7px; fill: var(--muted); text-anchor: middle; letter-spacing: .12em; }
 .hub-center {
   position: absolute; left: 50%; top: 50%; width: 44%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
-.hub-center:active { background: rgba(var(--c-rgb), .15); }
+.hub-center { pointer-events: none; gap: 4px; }
+.hub-center > button { pointer-events: auto; border-radius: 6px; padding: 2px 6px; }
+.hub-center > button:active { background: rgba(var(--c-rgb), .18); }
+.hc-d { display: flex; align-items: baseline; gap: 5px; font-family: var(--f-mono); color: var(--ink); }
+.hc-d .y { font-size: 10px; color: var(--muted); }
+.hc-d b { font-family: var(--f-big); font-size: clamp(17px, 5.4vw, 22px); color: var(--hi); letter-spacing: .02em; }
+.hc-d .w { font-size: 10px; font-weight: 700; background: var(--ink); color: var(--paper); padding: 0 4px; }
+.sat-s { font-family: var(--f-mono); font-size: 7px; fill: var(--ink); text-anchor: middle; opacity: .8; }
 .hc-l { font-family: var(--f-mono); font-size: 8px; letter-spacing: .14em; color: var(--muted); }
 .hc-t { font-family: var(--f-big); font-weight: 700; font-size: clamp(34px, 11vw, 48px); line-height: 1; color: var(--hi); text-shadow: var(--glow, none); }
 .hc-t i { font-style: normal; animation: blink 1s steps(1) infinite; }
@@ -904,3 +911,13 @@ html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient
 
 /* GEO / PLACES では背景 HUD のリングも回さない（レーダーと紛らわしいため） */
 body[data-screen="geo"] #hud .r, body[data-screen="places"] #hud .r { animation-play-state: paused; }
+
+/* 並べ替えシート */
+.ro-list { display: grid; gap: 4px; max-height: 56vh; overflow-y: auto; }
+.ro-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--paper-a); user-select: none; position: relative; }
+.ro-row img { width: 28px; height: 28px; }
+.ro-dot { width: 10px; height: 10px; border: 2px solid var(--ink); transform: rotate(45deg); margin: 0 9px; }
+.ro-no { font-family: var(--f-mono); font-size: 10px; color: var(--muted); width: 18px; }
+.ro-name { flex: 1; font-weight: 700; font-size: 13px; color: var(--hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ro-grip { font-size: 20px; color: var(--ink); padding: 4px 6px 4px 18px; margin: -8px -10px -8px 0; align-self: stretch; display: flex; align-items: center; touch-action: none; }
+.ro-row.dragging { z-index: 2; border-color: var(--ink); box-shadow: 0 0 14px rgba(var(--c-rgb), .55); background: rgba(var(--p-rgb), .95); }

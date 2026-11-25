@@ -261,6 +261,15 @@ class LauncherBridge(private val act: HomeActivity) {
             .put("voltage", i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0))
     }
 
+    /** 概要画面の通信速度表示用（2 秒ごとに呼ばれる軽い版） */
+    @JavascriptInterface
+    fun getNetInfo(): String = JSONObject()
+        .put("network", networkJson())
+        .put("rx", TrafficStats.getTotalRxBytes())
+        .put("tx", TrafficStats.getTotalTxBytes())
+        .put("t", SystemClock.elapsedRealtime())
+        .toString()
+
     private fun networkJson(): JSONObject {
         val cm = act.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
@@ -272,8 +281,26 @@ class LauncherBridge(private val act: HomeActivity) {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
             else -> "OTHER"
         }
+        // 通信品質: 電波レベル 0..4（Wi-Fi は RSSI、モバイルは TelephonyManager の signalStrength）
+        var level = -1
+        var rssi = 0
+        try {
+            if (type == "WIFI" && caps != null) {
+                rssi = caps.signalStrength
+                if (rssi != Int.MIN_VALUE && rssi != 0) {
+                    val wm = act.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+                    level = (wm.calculateSignalLevel(rssi) * 4 / maxOf(1, wm.maxSignalLevel)).coerceIn(0, 4)
+                }
+            } else if (type == "CELL") {
+                val tm = act.getSystemService(android.telephony.TelephonyManager::class.java)
+                level = tm.signalStrength?.level ?: -1
+            }
+        } catch (_: Exception) { }
         return JSONObject()
             .put("type", type)
+            .put("level", level)
+            .put("rssi", rssi)
+            .put("validated", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false)
             .put("downKbps", caps?.linkDownstreamBandwidthKbps ?: 0)
             .put("upKbps", caps?.linkUpstreamBandwidthKbps ?: 0)
             .put("metered", cm.isActiveNetworkMetered)

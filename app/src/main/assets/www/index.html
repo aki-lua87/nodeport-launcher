@@ -43,20 +43,10 @@
 </svg>
 
 <div id="app">
-  <header id="top">
-    <!-- タップ: 概要へ / 長押し: セーフモード（脱出経路） -->
-    <button id="rootBtn" class="root-tab" aria-label="ホーム">
-      <span class="logo" id="logo">DASHBOARD</span>
-    </button>
-    <div class="datebox" id="datebox">
-      <div class="date"><span class="y" id="dY">2026</span><span class="sl">/</span><span class="md" id="dMD">11/25</span><span class="dow" id="dW">WED</span></div>
-      <div class="time" id="dT">00:00:00</div>
-      <div class="meta"><span>BAT <b id="mBat">--</b></span><span>APPS <b id="mApps">--</b></span></div>
-    </div>
-  </header>
 
   <!-- 現在地（電脳空間のアドレス）。遷移時に書き換わる -->
-  <div id="addr"><span class="proto">node://</span><span id="addrPath"></span><span class="caret"></span><span id="addrXY">[+0,+0]</span></div>
+  <!-- タップ: 概要へ / 長押し: セーフモード（脱出経路） -->
+  <div id="addr" role="button" aria-label="概要へ"><span class="proto">node://</span><span id="addrPath"></span><span class="caret"></span><span id="addrXY">[+0,+0]</span></div>
 
   <div id="stage">
     <!-- .page がここに生成される（ノードごとに独立したレイアウト） -->
