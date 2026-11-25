@@ -17,6 +17,10 @@
   const parse = (s, fb) => { try { return s == null ? fb : JSON.parse(s); } catch { return fb; } };
 
   // ---------------- モック（PC ブラウザ確認用） ----------------
+  // PC 確認用のピン留めショートカット
+  const MOCK_APPS_EXTRA = [
+    { pkg: 'org.mozilla.firefox', cls: 'sc_bW9jazE', label: 'Zenn', category: 'LINK', shortcut: true, system: false, installed: 0 },
+  ];
   const MOCK_APPS = [
     ['Chrome', 'com.android.chrome', 'APP'], ['Gmail', 'com.google.android.gm', 'WORK'],
     ['YouTube', 'com.google.android.youtube', 'VIDEO'], ['マップ', 'com.google.android.apps.maps', 'MAPS'],
@@ -83,7 +87,7 @@
     isNative: IS_NATIVE,
 
     getApps() {
-      return IS_NATIVE ? parse(NB.getApps(), []) : MOCK_APPS.slice();
+      return IS_NATIVE ? parse(NB.getApps(), []) : MOCK_APPS.concat(MOCK_APPS_EXTRA);
     },
     iconUrl(app) {
       return IS_NATIVE
@@ -93,6 +97,11 @@
     launchApp(app) {
       if (IS_NATIVE) return NB.launchApp(app.pkg, app.cls);
       mockToast(`launch ${app.pkg}`); return true;
+    },
+    /** ピン留めショートカットを外す */
+    unpinShortcut(app) {
+      if (IS_NATIVE) return NB.unpinShortcut(app.pkg, app.cls);
+      const i = MOCK_APPS_EXTRA.findIndex((x) => x.cls === app.cls); if (i >= 0) MOCK_APPS_EXTRA.splice(i, 1); return true;
     },
     openAppInfo(app) { IS_NATIVE ? NB.openAppInfo(app.pkg) : mockToast(`app info ${app.pkg}`); },
     uninstallApp(app) { IS_NATIVE ? NB.uninstallApp(app.pkg) : mockToast(`uninstall ${app.pkg}`); },

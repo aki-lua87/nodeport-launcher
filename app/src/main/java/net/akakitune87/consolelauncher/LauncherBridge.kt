@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
+import android.os.Process
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.ConnectivityManager
@@ -35,6 +38,7 @@ import java.util.concurrent.Executors
  * ※ 将来 Compose 版に移行するときは、このクラスのデータ取得部分をそのまま流用できるよう
  *   「データを返すだけ」に留めている。
  */
+private const val SC_PREFIX = "sc_"
 private val SAFE_ID = Regex("[A-Za-z0-9_-]+")
 
 class LauncherBridge(private val act: HomeActivity) {
@@ -62,12 +66,69 @@ class LauncherBridge(private val act: HomeActivity) {
                 put("installed", try { pm.getPackageInfo(ai.packageName, 0).firstInstallTime } catch (_: Exception) { 0L })
             })
         }
+        // ピン留めショートカット（ブラウザの「ホーム画面に追加」など）。cls は "sc_" + id の base64
+        for (si in pinnedShortcuts()) {
+            arr.put(JSONObject().apply {
+                put("pkg", si.`package`)
+                put("cls", SC_PREFIX + encId(si.id))
+                put("label", (si.shortLabel ?: si.longLabel ?: si.id).toString())
+                put("system", false)
+                put("category", "LINK")
+                put("shortcut", true)
+                put("enabled", si.isEnabled)
+                put("installed", si.lastChangedTimestamp)
+            })
+        }
         return arr.toString()
     }
 
+    // ---------- ピン留めショートカット ----------
+
+    private val la = act.getSystemService(LauncherApps::class.java)
+    private val user = Process.myUserHandle()
+
+    /** 既定のホームアプリになっている時だけ読める */
+    private fun pinnedShortcuts(pkg: String? = null): List<ShortcutInfo> = try {
+        if (!la.hasShortcutHostPermission()) emptyList()
+        else la.getShortcuts(LauncherApps.ShortcutQuery().apply {
+            setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            if (pkg != null) setPackage(pkg)
+        }, user) ?: emptyList()
+    } catch (e: Exception) { Log.w(HomeActivity.TAG, "shortcuts", e); emptyList() }
+
+    private fun encId(id: String) = android.util.Base64.encodeToString(id.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    private fun decId(cls: String) = String(android.util.Base64.decode(cls.removePrefix(SC_PREFIX), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))
+    private fun shortcutOf(pkg: String, cls: String): ShortcutInfo? {
+        val id = runCatching { decId(cls) }.getOrNull() ?: return null
+        return pinnedShortcuts(pkg).firstOrNull { it.id == id }
+    }
+
+    /** ショートカットのピン留めを外す（＝ APPS 一覧から消える） */
+    @JavascriptInterface
+    fun unpinShortcut(pkg: String, cls: String): Boolean = try {
+        val id = decId(cls)
+        val rest = pinnedShortcuts(pkg).map { it.id }.filter { it != id }
+        la.pinShortcuts(pkg, rest, user)
+        iconCache.remove("$pkg/$cls")
+        true
+    } catch (e: Exception) { Log.w(HomeActivity.TAG, "unpin", e); false }
+
+    private val shortcutCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) {}
+        override fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) {}
+        override fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) {}
+        override fun onPackagesAvailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
+        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: android.os.UserHandle) {
+            act.emit("apps", JSONObject().put("action", "SHORTCUTS").put("pkg", packageName))
+        }
+    }
+    init { runCatching { la.registerCallback(shortcutCallback, android.os.Handler(android.os.Looper.getMainLooper())) } }
+
     @JavascriptInterface
     fun launchApp(pkg: String, cls: String): Boolean = try {
-        act.startActivity(Intent(Intent.ACTION_MAIN).apply {
+        if (cls.startsWith(SC_PREFIX)) la.startShortcut(pkg, decId(cls), null, null, user)
+        else act.startActivity(Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             component = ComponentName(pkg, cls)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
@@ -389,7 +450,11 @@ class LauncherBridge(private val act: HomeActivity) {
     private fun icon(pkg: String, cls: String): ByteArray? {
         val key = "$pkg/$cls"
         iconCache[key]?.let { return it }
-        val d = try {
+        val d = if (cls.startsWith(SC_PREFIX)) {
+            val si = shortcutOf(pkg, cls) ?: return null
+            la.getShortcutIconDrawable(si, act.resources.displayMetrics.densityDpi)
+                ?: runCatching { pm.getApplicationIcon(pkg) }.getOrNull() ?: return null
+        } else try {
             pm.getActivityIcon(ComponentName(pkg, cls))
         } catch (_: Exception) {
             try { pm.getApplicationIcon(pkg) } catch (_: Exception) { return null }
@@ -406,7 +471,10 @@ class LauncherBridge(private val act: HomeActivity) {
 
     fun invalidateIcons() = iconCache.clear()
 
-    fun shutdown() = worker.shutdownNow()
+    fun shutdown() {
+        worker.shutdownNow()
+        runCatching { la.unregisterCallback(shortcutCallback) }
+    }
 
     private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, ByteArrayInputStream(ByteArray(0)))
 

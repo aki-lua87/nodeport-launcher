@@ -79,6 +79,18 @@
             </intent-filter>
         </activity>
 
+        <!-- ブラウザの「ホーム画面に追加」などのピン留めショートカットを受け取る（画面なし） -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
         <!-- 通知の一覧（「通知へのアクセス」を許可した時だけ有効） -->
         <service
             android:name=".NotifService"

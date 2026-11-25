@@ -195,7 +195,7 @@
     const k = keyOf(a);
     const inDock = S.dock.includes(k);
     openSheet({
-      title: a.label, sub: a.pkg, img: Bridge.iconUrl(a),
+      title: a.label, sub: a.shortcut ? `LINK · ${a.pkg}` : a.pkg, img: Bridge.iconUrl(a),
       body: (b) => {
         act(b, '起動', 'LAUNCH', () => { closeSheet(); launch(a); });
         act(b, inDock ? 'ドックから外す' : 'ドックに追加', inDock ? 'UNDOCK' : `DOCK ${S.dock.length}/5`, () => {
@@ -213,6 +213,15 @@
           });
         }
         if (!inF) act(b, 'フォルダに追加', 'STACK', () => folderPicker(a));
+        if (a.shortcut) {
+          // ピン留めショートカット: 削除はピン留め解除（アプリ本体は消えない）
+          act(b, 'ショートカットを削除', 'UNPIN', () => {
+            closeSheet();
+            if (Bridge.unpinShortcut(a)) { toast('ショートカットを削除しました'); logEv('LINK_DEL', a.label); loadApps(); renderDock(); refresh(); }
+            else toast('削除できませんでした');
+          }, 'red');
+          return;
+        }
         act(b, '現在地に登録', 'GEO', () => memoSheet(a));
         act(b, 'アプリ情報', 'APP INFO', () => { closeSheet(); Bridge.openAppInfo(a); });
         act(b, 'アンインストール', 'UNINSTALL', () => { closeSheet(); Bridge.uninstallApp(a); }, 'red');
@@ -666,7 +675,7 @@
       const box = $('#appRows', sc);
       box.innerHTML = list.map((a, i) => `
         <button class="row" data-k="${esc(keyOf(a))}">
-          <span class="lab"><b>${esc(a.category)}</b><small>${pad(i + 1, 3)} · ${a.system ? 'SYS' : 'USR'}</small></span>
+          <span class="lab"><b>${esc(a.category)}</b><small>${pad(i + 1, 3)} · ${a.shortcut ? 'WEB' : a.system ? 'SYS' : 'USR'}</small></span>
           <span class="body">${icon(a)}<span class="txt"><div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div></span><span class="arrow">▶</span></span>
         </button>`).join('');
       bindAppButtons(box);
