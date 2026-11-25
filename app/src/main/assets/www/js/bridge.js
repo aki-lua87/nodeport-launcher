@@ -150,7 +150,7 @@
     },
     openNotification(key) {
       if (IS_NATIVE) return NB.openNotification(key);
-      mockNotifs = mockNotifs.filter((n) => n.key !== key); setTimeout(() => NativeEvents.emit('notifs', {}), 100); return true;
+      const n = mockNotifs.find((x) => x.key === key); if (n) n.active = false; setTimeout(() => NativeEvents.emit('notifs', {}), 100); return true;
     },
     dismissNotification(key) {
       if (IS_NATIVE) return NB.dismissNotification(key);

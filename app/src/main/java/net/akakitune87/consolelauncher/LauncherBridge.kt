@@ -265,7 +265,7 @@ class LauncherBridge(private val act: HomeActivity) {
 
     private val notifComponent get() = ComponentName(act, NotifService::class.java)
 
-    /** {access, list:[...]}。未許可なら access=false */
+    /** {access, list:[...]}。list は届いた順の履歴（最新 20 件、active=まだ通知シェードにある） */
     @JavascriptInterface
     fun getNotifications(): String {
         val nm = act.getSystemService(android.app.NotificationManager::class.java)
@@ -274,21 +274,29 @@ class LauncherBridge(private val act: HomeActivity) {
         return JSONObject()
             .put("access", access)
             .put("connected", svc != null)
-            .put("list", if (access && svc != null) svc.listJson() else JSONArray())
+            .put("list", if (access) NotifService.historyJson(act, svc?.activeKeys() ?: emptySet()) else JSONArray())
             .toString()
     }
 
     @JavascriptInterface
-    fun openNotification(key: String): Boolean {
-        val svc = NotifService.get() ?: return false
-        return svc.open(key) { pkg -> launchPackage(pkg) }
+    fun openNotification(id: String): Boolean {
+        val svc = NotifService.get()
+        if (svc != null) return svc.open(id) { pkg -> launchPackage(pkg) }
+        val h = NotifService.find(act, id) ?: return false
+        return launchPackage(h.optString("pkg"))
     }
 
     @JavascriptInterface
-    fun dismissNotification(key: String) { NotifService.get()?.dismiss(key) }
+    fun dismissNotification(id: String) {
+        val svc = NotifService.get()
+        if (svc != null) svc.dismiss(id) else { NotifService.remove(act, id); NotifService.changed() }
+    }
 
     @JavascriptInterface
-    fun dismissAllNotifications() { NotifService.get()?.dismissAll() }
+    fun dismissAllNotifications() {
+        val svc = NotifService.get()
+        if (svc != null) svc.dismissAll() else { NotifService.clear(act); NotifService.changed() }
+    }
 
     @JavascriptInterface
     fun openNotificationAccess(): Boolean =

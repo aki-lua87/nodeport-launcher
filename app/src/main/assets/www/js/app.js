@@ -558,10 +558,11 @@
     const box = page.querySelector('#nfList'); if (!box) return;
     const { access, list = [] } = S.notif;
     const num = page.querySelector('#nfNum'), lab = page.querySelector('#nfLab');
-    if (num) num.textContent = access ? String(list.length) : 'OFF';
+    const unread = list.filter((n) => n.active !== false).length;
+    if (num) num.textContent = access ? String(unread) : 'OFF';
     if (lab) lab.textContent = access ? 'UNREAD' : 'TAP TO ALLOW';
     const g = page.querySelector('#satNotif .g-val');
-    if (g) { const c = 2 * Math.PI * 38; g.setAttribute('stroke-dasharray', `${(Math.min(1, list.length / 10) * c).toFixed(1)} ${c.toFixed(1)}`); }
+    if (g) { const c = 2 * Math.PI * 38; g.setAttribute('stroke-dasharray', `${(Math.min(1, unread / 10) * c).toFixed(1)} ${c.toFixed(1)}`); }
     page.querySelector('#nfCnt').textContent = access && list.length ? String(list.length) : '';
     page.querySelector('#nfClear').hidden = !access || !list.length;
     if (!access) {
@@ -571,14 +572,14 @@
     }
     if (!list.length) { box.innerHTML = '<span class="empty-note">通知はありません</span>'; return; }
     box.innerHTML = list.map((n) => `
-      <button class="nf-row" data-key="${esc(n.key)}">
+      <button class="nf-row${n.active === false ? ' read' : ''}" data-id="${esc(n.id || n.key)}">
         <span class="nf-app">${esc(n.app)}</span>
         <span class="nf-body">${n.title ? `<b>${esc(n.title)}</b>` : ''}${esc(n.text)}</span>
         <span class="nf-t">${ago(n.time)}</span>
       </button>`).join('');
     box.querySelectorAll('.nf-row').forEach((r) => press(r,
-      () => { haptic(); logEv('NOTIFY', 'OPEN'); Bridge.openNotification(r.dataset.key); },
-      () => { r.classList.add('gone'); logEv('NOTIFY', 'DISMISS'); setTimeout(() => Bridge.dismissNotification(r.dataset.key), 180); }));
+      () => { haptic(); logEv('NOTIFY', 'OPEN'); Bridge.openNotification(r.dataset.id); },
+      () => { r.classList.add('gone'); logEv('NOTIFY', 'DISMISS'); setTimeout(() => Bridge.dismissNotification(r.dataset.id), 180); }));
   }
 
   function pOverview(el) {
