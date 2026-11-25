@@ -558,8 +558,8 @@
       </g>`;
     el.innerHTML = `
       <div class="hub stg">
-        <svg viewBox="-190 -160 380 300" class="hub-svg">
-          <g class="links-l"><path d="M0 0 L-128 -100"/><path d="M0 0 L128 -100"/></g>
+        <svg viewBox="-190 -170 380 340" class="hub-svg">
+          <g class="links-l"><path d="M0 0 L-128 -100"/><path d="M0 0 L128 -100"/><path d="M0 0 L-128 100"/><path d="M0 0 L128 100"/></g>
           <g class="core">
             <circle class="c-glow" r="104"/>
             <circle class="c-ring" r="112"/>
@@ -570,12 +570,14 @@
           </g>
           ${sat('satBat', -136, -106, (bat.level || 0) / 100, bat.level < 20 ? 'warn' : '',
             'BATTERY', `${bat.level ?? '--'}%`, bat.charging ? '⚡ ' + esc(bat.plugged || 'CHG') : 'DISCHARGE', bat.temp ? bat.temp.toFixed(1) + '°C' : '')}
-          ${sat('satNet', 136, -106, q.v, q.warn ? 'warn' : '',
+          ${sat('satDate', 136, -106, dayV, '',
+            `<tspan id="dY">${now.getFullYear()}</tspan>`, `<tspan id="dMD">${pad(now.getMonth() + 1)}/${pad(now.getDate())}</tspan>`, `<tspan id="dW">${DOW[now.getDay()]}</tspan>`, 'CALENDAR')}
+          ${sat('satFree', -136, 106, 0, '', 'SLOT 03', '--', 'EMPTY')}
+          ${sat('satNet', 136, 106, q.v, q.warn ? 'warn' : '',
             `<tspan id="nType">${esc(net.type || '--')}</tspan>`, '<tspan id="nDown">↓--</tspan>', '<tspan id="nQual">' + esc(q.txt) + '</tspan>', '<tspan id="nUp">↑--</tspan>')}
         </svg>
         <div class="hub-center">
           <button class="hc-t" id="hubClock">${pad(now.getHours())}<i>:</i>${pad(now.getMinutes())}</button>
-          <button class="hc-d" id="hubDate"><span class="y">${now.getFullYear()}</span><b>${pad(now.getMonth() + 1)}/${pad(now.getDate())}</b><span class="w">${DOW[now.getDay()]}</span></button>
         </div>
       </div>
       <div class="ov-recent stg">
@@ -583,7 +585,7 @@
         <div class="strip">${recent.length ? recent.map((a) => icoBtn(a)).join('') : '<span class="empty-note">まだ履歴がありません — ↓ APPS から起動するとここに並びます</span>'}</div>
       </div>`;
     $('#hubClock', el).onclick = () => { haptic(); logEv('OPEN', 'CLOCK'); Bridge.openClock(); };
-    $('#hubDate', el).onclick = () => { haptic(); logEv('OPEN', 'CALENDAR'); Bridge.openCalendar(); };
+    $('#satDate', el).addEventListener('click', () => { haptic(); logEv('OPEN', 'CALENDAR'); Bridge.openCalendar(); });
     $('#satBat', el).addEventListener('click', () => { haptic(); Bridge.openSettings('battery'); });
     $('#satNet', el).addEventListener('click', () => { haptic(); Bridge.openSettings(net.type === 'CELL' ? 'network' : 'wifi'); });
     bindAppButtons(el);
@@ -1147,8 +1149,8 @@
     const d = new Date();
     const hc = S.page && S.page.querySelector('.hc-t');
     if (hc) hc.innerHTML = `${pad(d.getHours())}<i>:</i>${pad(d.getMinutes())}`;
-    const hd = S.page && S.page.querySelector('.hc-d');
-    if (hd) hd.innerHTML = `<span class="y">${d.getFullYear()}</span><b>${pad(d.getMonth() + 1)}/${pad(d.getDate())}</b><span class="w">${DOW[d.getDay()]}</span>`;
+    const setT = (id, t) => { const e = S.page && S.page.querySelector(id); if (e && e.textContent !== t) e.textContent = t; };
+    setT('#dY', String(d.getFullYear())); setT('#dMD', `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`); setT('#dW', DOW[d.getDay()]);
   }
 
   function buildTicks() {
