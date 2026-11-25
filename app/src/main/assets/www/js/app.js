@@ -25,10 +25,11 @@
   const NODES = {
     overview: { x: 0, y: 0, en: 'OVERVIEW', jp: '概要', path: '', parent: null, scene: [0, 0, 0, 0] },
     apps: { x: 0, y: 1, en: 'APPS', jp: 'アプリ', path: 'apps', parent: 'overview', scene: [1, 0, 0, 0] },
-    device: { x: -1, y: -1, en: 'DEVICE', jp: '端末', path: 'sys', parent: 'overview', scene: [0, 1, 0, 0] },
-    settings: { x: -2, y: -2, en: 'CONFIG', jp: '設定', path: 'sys/config', parent: 'device', scene: [0, 0.25, 1, 0] },
-    folders: { x: 1, y: -1, en: 'STACKS', jp: 'フォルダ', path: 'stack', parent: 'overview', scene: [0, 0, 0, 1] },
-    folder: { x: 2, y: -2, en: 'STACK', jp: 'フォルダ', path: 'stack/*', parent: 'folders', scene: [0, 0, 0.35, 1] },
+    geo: { x: 0, y: -1, en: 'GEO', jp: '現在地', path: 'geo', parent: 'overview', scene: [0, 1, 0, 0] },
+    device: { x: -1, y: 0, en: 'DEVICE', jp: '端末', path: 'sys', parent: 'overview', scene: [0, 0, 0.6, 0] },
+    settings: { x: -2, y: 0, en: 'CONFIG', jp: '設定', path: 'sys/config', parent: 'device', scene: [0, 0, 1, 0] },
+    folders: { x: 1, y: 0, en: 'STACKS', jp: 'フォルダ', path: 'stack', parent: 'overview', scene: [0, 0, 0, 1] },
+    folder: { x: 2, y: 0, en: 'STACK', jp: 'フォルダ', path: 'stack/*', parent: 'folders', scene: [0, 0, 0.35, 1] },
   };
   const ARROW = { '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗', '-1,0': '←', '1,0': '→', '-1,1': '↙', '0,1': '↓', '1,1': '↘' };
   const DIRCLS = { '-1,-1': 'nw', '0,-1': 'n', '1,-1': 'ne', '-1,0': 'w', '1,0': 'e', '-1,1': 'sw', '0,1': 's', '1,1': 'se' };
@@ -41,9 +42,12 @@
     device: null, events: [],
     fx: 'mid', haptics: true, theme: 'node',
     dockEdit: false,
+    places: [], geoRadius: 500,
+    geo: { state: 'idle', loc: null, at: 0, error: '' }, geoWaiters: [],
   };
 
   function neighbor(id, sx, sy) {
+    if (Math.abs(sx) + Math.abs(sy) !== 1) return null; // 上下左右のみ
     const n = NODES[id];
     for (const [k, v] of Object.entries(NODES)) {
       if (v.x === n.x + sx && v.y === n.y + sy) {
@@ -66,6 +70,8 @@
     S.haptics = Bridge.getPref('haptics', true);
     S.theme = Bridge.getPref('theme2', 'node');
     S.title = Bridge.getPref('title', 'DASHBOARD');
+    S.places = Bridge.getPref('places', []);
+    S.geoRadius = Bridge.getPref('geoRadius', 500);
   }
   const save = (k) => Bridge.setPref(k === 'theme' ? 'theme2' : k, S[k]);
 
@@ -200,6 +206,7 @@
         });
         if (inDock) act(b, 'ドックを並べ替え', 'REORDER', () => { closeSheet(); setDockEdit(true); });
         act(b, 'フォルダに追加 / 移動', 'STACK', () => folderPicker(a));
+        act(b, '現在地に登録', 'GEO', () => memoSheet(a));
         act(b, 'アプリ情報', 'APP INFO', () => { closeSheet(); Bridge.openAppInfo(a); });
         act(b, 'アンインストール', 'UNINSTALL', () => { closeSheet(); Bridge.uninstallApp(a); }, 'red');
       },
@@ -314,6 +321,7 @@
     }
     setAddress(id, animate);
     renderLinks();
+    if (id === 'geo') requestLocation(false); // 位置情報は ↑ GEO に入った時だけ取得
     BG.setCamera(to.x, to.y);
     BG.setScene(to.scene);
     document.body.style.setProperty('--camx', to.x);
@@ -331,7 +339,7 @@
 
   function renderInto(page, id, { quiet, delay = 160 } = {}) {
     page.innerHTML = '';
-    ({ overview: pOverview, apps: pApps, device: pDevice, settings: pSettings, folders: pFolders, folder: pFolder })[id](page);
+    ({ overview: pOverview, geo: pGeo, apps: pApps, device: pDevice, settings: pSettings, folders: pFolders, folder: pFolder })[id](page);
     if (!quiet) {
       page.querySelectorAll('.stg').forEach((c, i) => (c.style.animationDelay = `${delay + Math.min(i, 14) * 36}ms`));
     } else page.querySelectorAll('.stg').forEach((c) => (c.style.animation = 'none'));
@@ -586,7 +594,7 @@
   function pFolders(el) {
     el.innerHTML = '<div class="scroll"></div>';
     const sc = $('.scroll', el);
-    head(sc, { en: 'NODE://STACK', jp: 'フォルダ', sub: 'TAP → ENTER STACK ↗ · HOLD → EDIT', align: 'center', count: S.folders.length });
+    head(sc, { en: 'NODE://STACK', jp: 'フォルダ', sub: 'TAP → ENTER STACK · HOLD → EDIT', align: 'center', count: S.folders.length });
     const cloud = document.createElement('div');
     cloud.className = 'bubbles';
     S.folders.forEach((f, i) => {
@@ -638,6 +646,236 @@
     sc.insertAdjacentHTML('beforeend', html);
     press($('#oCore', sc), null, () => folderSheet(f));
     bindAppButtons(sc);
+  }
+
+  // ================================================================ [0,-1] GEO: 位置情報ランチャー（LocationLauncher の移植）
+  // 場所にアプリ / URL を紐づけ、その場所の近くにいる時に候補として出す。
+  // 位置は ↑ GEO に入った時・RESCAN・登録時にだけ 1 回取得する（常時監視しない）。
+  const RADII = [[100, '100m'], [500, '500m'], [1000, '1km'], [0, '∞']]; // 0 = 制限なし
+  const GEO_FRESH_MS = 60 * 1000;
+
+  /** 2 点間の距離 [m]（正式なハバーサイン式。元アプリの近似式を置き換え） */
+  function distM(a, b) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  const fmtDist = (m) => (m < 1000 ? `${Math.round(m)}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`);
+  const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
+  const placeApp = (p) => (p.kind === 'app' ? (S.byKey.get(p.key) || S.apps.find((a) => a.pkg === p.pkg)) : null);
+  const placeLabel = (p) => p.memo || (p.kind === 'url' ? (p.title || hostOf(p.url)) : (placeApp(p)?.label || p.label));
+  const glyph = (t) => `<span class="glyph">${esc([...String(t || '?')][0].toUpperCase())}</span>`;
+  function placeIcon(p) {
+    if (p.kind === 'app') { const a = placeApp(p); return a ? icon(a) : glyph(p.label); }
+    return `<img src="${esc(Bridge.faviconUrl(p))}" data-fallback="${esc((hostOf(p.url)[0] || '?').toUpperCase())}" alt="">`;
+  }
+  // favicon が無い時は頭文字のグリフに差し替え
+  function fixImgs(root) {
+    root.querySelectorAll('img[data-fallback]').forEach((img) => {
+      const swap = () => { const s = document.createElement('span'); s.className = 'glyph'; s.textContent = img.dataset.fallback; img.replaceWith(s); };
+      if (img.complete && !img.naturalWidth) swap(); else img.addEventListener('error', swap, { once: true });
+    });
+  }
+  const geoErr = (e) => ({ denied: '位置情報が許可されていません', disabled: '端末の位置情報が OFF です' }[e] || '現在地を取得できませんでした');
+
+  function requestLocation(force) {
+    if (S.geo.state === 'locating') return;
+    if (!force && S.geo.loc && Date.now() - S.geo.at < GEO_FRESH_MS) return;
+    Bridge.fetchLocation();
+  }
+  /** 新しい現在地が必要な処理（登録など）。古ければ取り直してから実行 */
+  function withLocation(fn) {
+    if (S.geo.loc && Date.now() - S.geo.at < GEO_FRESH_MS) return fn(S.geo.loc);
+    toast('現在地を取得中…');
+    S.geoWaiters.push(fn);
+    requestLocation(true);
+  }
+  function onLocation(e) {
+    if (e.state === 'locating') S.geo.state = 'locating';
+    else if (e.state === 'ok') {
+      S.geo = { state: 'ok', loc: { lat: e.lat, lng: e.lng, acc: e.acc }, at: Date.now(), stale: !!e.stale, error: '' };
+      logEv('GEO_FIX', `±${Math.round(e.acc)}m`);
+      S.geoWaiters.splice(0).forEach((f) => f(S.geo.loc));
+    } else {
+      S.geo.state = 'error'; S.geo.error = e.error;
+      S.geoWaiters.length = 0;
+      toast(geoErr(e.error)); logEv('GEO_FAIL', e.error);
+    }
+    if (S.screen === 'geo') refresh();
+  }
+
+  /** 現在地から半径内の登録（近い順、同じアプリ / URL は一番近い 1 件だけ） */
+  function nearbyPlaces() {
+    if (!S.geo.loc) return [];
+    const R = S.geoRadius || Infinity;
+    const seen = new Set();
+    return S.places
+      .map((p) => ({ p, d: distM(S.geo.loc, p) }))
+      .filter((x) => x.d <= R && (x.p.kind === 'url' || placeApp(x.p)))
+      .sort((a, b) => a.d - b.d)
+      .filter((x) => { const k = x.p.kind === 'url' ? x.p.url : x.p.pkg; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  /** よく使う（登録回数の多い）アプリのうち、近くに無いもの */
+  function geoSuggestions(near) {
+    const counts = {};
+    S.places.forEach((p) => { if (p.kind === 'app') counts[p.pkg] = (counts[p.pkg] || 0) + 1; });
+    const nearPkgs = new Set(near.map((x) => x.p.pkg));
+    return Object.entries(counts).filter(([pkg]) => !nearPkgs.has(pkg))
+      .sort((a, b) => b[1] - a[1]).slice(0, 5)
+      .map(([pkg]) => S.apps.find((a) => a.pkg === pkg)).filter(Boolean);
+  }
+
+  function savePlace(base, loc) {
+    const p = {
+      id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      lat: loc.lat, lng: loc.lng, acc: loc.acc, uses: 0, lastUsed: 0, created: Date.now(), memo: '', ...base,
+    };
+    S.places.push(p); save('places');
+    if (p.kind === 'url') Bridge.fetchFavicon(p.id, p.url);
+    haptic('confirm'); logEv('GEO_REG', placeLabel(p));
+    toast(`${placeLabel(p)} を現在地に登録しました`);
+    if (S.screen === 'geo') refresh();
+  }
+  function registerApp(a, memo = '') {
+    withLocation((loc) => savePlace({ kind: 'app', key: keyOf(a), pkg: a.pkg, label: a.label, memo }, loc));
+  }
+  function memoSheet(a) {
+    openSheet({
+      title: a.label, sub: '現在地に登録', img: Bridge.iconUrl(a),
+      body: (b) => {
+        const inp = document.createElement('input'); inp.placeholder = 'メモ（任意: 例 駅前店）'; inp.maxLength = 40;
+        b.appendChild(inp);
+        act(b, '現在地で登録', 'SAVE', () => { closeSheet(); registerApp(a, inp.value.trim()); });
+      },
+    });
+  }
+  /** 「＋登録」/ 共有からの登録シート。mode: app | url */
+  function registerSheet(mode = 'app', pre = {}) {
+    openSheet({
+      title: '現在地に登録', sub: S.geo.loc ? `${S.geo.loc.lat.toFixed(5)}, ${S.geo.loc.lng.toFixed(5)}` : 'LOCATION WILL BE FETCHED',
+      body: (b) => {
+        b.insertAdjacentHTML('beforeend', `<div class="seg" id="rgMode"><button data-v="app" class="${mode === 'app' ? 'on' : ''}">APP</button><button data-v="url" class="${mode === 'url' ? 'on' : ''}">URL</button></div><div id="rgBody" class="rg-body"></div>`);
+        b.querySelectorAll('#rgMode button').forEach((x) => (x.onclick = () => registerSheet(x.dataset.v, pre)));
+        const box = $('#rgBody', b);
+        if (mode === 'app') {
+          box.innerHTML = '<input id="rgQ" placeholder="アプリを検索" autocomplete="off"><div class="pick-list" id="rgList"></div>';
+          const fill = () => {
+            const q = $('#rgQ', box).value.trim().toLowerCase();
+            const list = S.apps.filter((a) => !q || a.label.toLowerCase().includes(q) || a.pkg.includes(q)).slice(0, 80);
+            $('#rgList', box).innerHTML = list.map((a) => `<button class="pick" data-k="${esc(keyOf(a))}">${icon(a)}<span>${esc(a.label)}</span></button>`).join('');
+            $('#rgList', box).querySelectorAll('.pick').forEach((el) => (el.onclick = () => memoSheet(S.byKey.get(el.dataset.k))));
+          };
+          $('#rgQ', box).oninput = fill;
+          fill();
+        } else {
+          box.innerHTML = `<input id="rgUrl" placeholder="https://..." value="${esc(pre.url || '')}" autocomplete="off"><input id="rgName" placeholder="名前（例: ○○の会員証）" value="${esc(pre.title || '')}" maxlength="40">`;
+          act(box, '現在地で登録', 'SAVE', () => {
+            const url = $('#rgUrl', box).value.trim();
+            if (!/^https?:\/\//i.test(url)) return toast('http(s):// から始まる URL を入力してください');
+            const title = $('#rgName', box).value.trim() || hostOf(url);
+            closeSheet();
+            withLocation((loc) => savePlace({ kind: 'url', url, title }, loc));
+          });
+        }
+      },
+    });
+  }
+  function placeSheet(p) {
+    const d = S.geo.loc ? fmtDist(distM(S.geo.loc, p)) : '--';
+    const a = placeApp(p);
+    openSheet({
+      title: placeLabel(p), sub: `${p.kind === 'url' ? hostOf(p.url) : p.pkg} · ${d} · ${p.uses || 0}回`,
+      img: p.kind === 'url' ? Bridge.faviconUrl(p) : (a ? Bridge.iconUrl(a) : ''),
+      body: (b) => {
+        act(b, '起動', 'LAUNCH', () => { closeSheet(); launchPlace(p); });
+        act(b, 'メモを編集', 'MEMO', () => openSheet({
+          title: 'メモを編集', sub: placeLabel(p),
+          body: (b2) => {
+            const inp = document.createElement('input'); inp.value = p.memo || ''; inp.maxLength = 40; b2.appendChild(inp);
+            act(b2, '保存', 'SAVE', () => { p.memo = inp.value.trim(); save('places'); closeSheet(); refresh(); });
+          },
+        }));
+        act(b, '地図で確認', 'MAP', () => { closeSheet(); Bridge.openUrl(`https://maps.google.com/maps?q=${p.lat},${p.lng}`); });
+        act(b, 'この登録を削除', 'DELETE', () => {
+          S.places = S.places.filter((x) => x !== p); save('places');
+          if (p.kind === 'url') Bridge.deleteFavicon(p.id);
+          closeSheet(); refresh(); logEv('GEO_DEL', placeLabel(p));
+        }, 'red');
+      },
+    });
+  }
+  function launchPlace(p) {
+    p.uses = (p.uses || 0) + 1; p.lastUsed = Date.now(); save('places'); // 元アプリでは増えていなかった使用回数
+    if (p.kind === 'url') { haptic('confirm'); logEv('URL_OPEN', hostOf(p.url)); Bridge.openUrl(p.url); }
+    else { const a = placeApp(p); if (a) launch(a); else toast('アプリが見つかりません'); }
+  }
+  function placeRow(p, dist) {
+    return `<button class="row" data-id="${esc(p.id)}"><span class="lab"><b>${dist}</b><small>${p.kind === 'url' ? 'URL' : 'APP'} · ${p.uses || 0}回</small></span>
+      <span class="body">${placeIcon(p)}<span class="txt"><div class="name">${esc(placeLabel(p))}</div><div class="pkg">${esc(p.kind === 'url' ? p.url : (p.memo ? (placeApp(p)?.label || p.label) : p.pkg))}</div></span><span class="arrow">▶</span></span></button>`;
+  }
+
+  function pGeo(el) {
+    const g = S.geo, near = nearbyPlaces(), sug = geoSuggestions(near);
+    const R = S.geoRadius || Math.max(500, ...near.map((x) => x.d)) * 1.1;
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    const sub = g.state === 'locating' ? 'LOCATING…'
+      : g.loc ? `${g.loc.lat.toFixed(5)}, ${g.loc.lng.toFixed(5)} · ±${Math.round(g.loc.acc)}m${g.stale ? ' · CACHED' : ''}`
+      : g.state === 'error' ? 'NO FIX — ' + geoErr(g.error) : 'STANDBY';
+    head(sc, { en: 'NODE://GEO', jp: '現在地', sub, align: 'center', count: g.loc ? near.length : null });
+
+    // レーダー: 中心が自分、登録地点を方角と距離で配置
+    const pts = g.loc ? near.slice(0, 12).map(({ p, d }) => {
+      const dx = (p.lng - g.loc.lng) * Math.cos(g.loc.lat * Math.PI / 180) * 111320;
+      const dy = (p.lat - g.loc.lat) * 110540;
+      const r = Math.min(1, d / R) * 40, ang = Math.atan2(dy, dx);
+      const x = 50 + Math.cos(ang) * r, y = 50 - Math.sin(ang) * r;
+      return `<button class="geo-pt" data-id="${esc(p.id)}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">${placeIcon(p)}<span>${esc(placeLabel(p))}</span><small>${fmtDist(d)}</small></button>`;
+    }).join('') : '';
+    sc.insertAdjacentHTML('beforeend', `
+      <div class="geo-radar stg ${g.state === 'locating' ? 'locating' : ''} ${g.loc ? '' : 'nofix'}">
+        <div class="sweep"></div><div class="gr r1"></div><div class="gr r2"></div><div class="gr r3"></div>
+        <div class="geo-you"></div>${pts}
+        <div class="geo-scale">${g.loc ? 'R ' + fmtDist(R) : (g.state === 'locating' ? 'SCANNING…' : '')}</div>
+      </div>
+      <div class="geo-ctl stg">
+        <button class="seg-btn" id="gScan">⟳ RESCAN</button>
+        <div class="seg" id="gRad">${RADII.map(([v, l]) => `<button data-v="${v}" class="${S.geoRadius === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <button class="seg-btn" id="gAdd">＋ 登録</button>
+      </div>`);
+    if (g.loc) {
+      sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">NEARBY <small>近くの登録 ${near.length}件</small></div>` +
+        (near.length ? `<div class="rows stg">${near.map(({ p, d }) => placeRow(p, fmtDist(d))).join('')}</div>`
+          : '<p class="note stg">この周辺に登録はありません —「＋ 登録」で現在地に紐づけられます</p>'));
+      if (sug.length) {
+        sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">SUGGEST <small>よく使う — タップでここにも登録</small></div>
+          <div class="strip stg" id="gSug">${sug.map((a) => icoBtn(a)).join('')}</div>`);
+      }
+    }
+    const all = [...S.places].sort((a, b) => b.created - a.created);
+    sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">PLACES <small>登録済み ${all.length}件 · 長押しで編集</small></div>` +
+      (all.length ? `<div class="rows stg">${all.map((p) => placeRow(p, g.loc ? fmtDist(distM(g.loc, p)) : '--')).join('')}</div>`
+        : '<p class="note stg">まだ登録がありません。アプリの長押しメニューや、他アプリの「共有 → 現在地に登録」からも追加できます</p>'));
+
+    $('#gScan', sc).onclick = () => { haptic(); requestLocation(true); };
+    $('#gAdd', sc).onclick = () => { haptic(); registerSheet('app'); };
+    sc.querySelectorAll('#gRad button').forEach((b) => (b.onclick = () => { S.geoRadius = +b.dataset.v; save('geoRadius'); haptic(); refresh(); }));
+    sc.querySelectorAll('[data-id]').forEach((b) => {
+      const p = S.places.find((x) => x.id === b.dataset.id);
+      if (p) press(b, () => launchPlace(p), () => placeSheet(p));
+    });
+    sc.querySelectorAll('#gSug [data-k]').forEach((b) => {
+      const a = S.byKey.get(b.dataset.k);
+      press(b, () => openSheet({
+        title: a.label, sub: 'よく使うアプリ', img: Bridge.iconUrl(a),
+        body: (bd) => {
+          act(bd, 'この場所にも登録', 'REGISTER HERE', () => { closeSheet(); registerApp(a); });
+          act(bd, '起動', 'LAUNCH', () => { closeSheet(); launch(a); });
+        },
+      }));
+    });
+    fixImgs(sc);
   }
 
   function escapeToStock() {
@@ -749,7 +987,8 @@
       if (mode === null && Math.hypot(dx, dy) > 12) {
         mode = 'none';
         if (!blocked && !sheetOpen() && S.page) {
-          const [fx, fy] = dir8(dx, dy);
+          // 斜めに振れても、大きい方の軸（上下 or 左右）として扱う
+          const [fx, fy] = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
           let cx = -fx, cy = -fy;                     // 指と逆方向へカメラが進む
           let nb = neighbor(S.screen, cx, cy);
           if (!nb && cy === 0) {
@@ -824,9 +1063,20 @@
       document.body.classList.toggle('paused', !visible);
       if (visible) {
         document.body.classList.remove('launching');
+        if (S.screen === 'geo') requestLocation(false);
         BG.start(); refreshDevice(); tickClock();
         if (S.screen === 'overview' || S.screen === 'device') refresh();
       } else BG.stop();
+    });
+    NativeEvents.on('location', onLocation);
+    NativeEvents.on('favicon', () => { if (S.screen === 'geo') refresh(); });
+    // 他アプリの共有から URL を受け取った → GEO へ移動して URL 登録シートを開く
+    NativeEvents.on('share', ({ text, subject }) => {
+      const m = String(text || '').match(/https?:\/\/\S+/);
+      if (!m) return toast('URL が見つかりませんでした');
+      closeSheet();
+      go('geo');
+      registerSheet('url', { url: m[0], title: subject || '' });
     });
     NativeEvents.on('screen', ({ on }) => { if (!on) BG.stop(); });
     NativeEvents.on('back', () => {

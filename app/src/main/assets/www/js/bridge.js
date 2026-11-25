@@ -113,6 +113,26 @@
     haptic(kind = 'tick') { IS_NATIVE ? NB.haptic(kind) : (navigator.vibrate && navigator.vibrate(kind === 'long' ? 30 : 6)); },
     log(m) { IS_NATIVE ? NB.log(String(m)) : console.log('[ui]', m); },
 
+    // ---- 位置情報ランチャー ----
+    /** 現在地を 1 回取得。結果は NativeEvents 'location' で届く */
+    fetchLocation() {
+      if (IS_NATIVE) return NB.fetchLocation();
+      NativeEvents.emit('location', { state: 'locating' });
+      setTimeout(() => NativeEvents.emit('location', {
+        state: 'ok', lat: 35.68124 + (Math.random() - .5) * 0.0004, lng: 139.76712 + (Math.random() - .5) * 0.0004,
+        acc: 18, time: Date.now(), provider: 'mock', stale: false,
+      }), 900);
+    },
+    faviconUrl(place) {
+      if (IS_NATIVE) return `/fav/${encodeURIComponent(place.id)}`;
+      try { return `https://www.google.com/s2/favicons?domain=${new URL(place.url).host}&sz=128`; } catch { return ''; }
+    },
+    fetchFavicon(id, url) {
+      if (IS_NATIVE) return NB.fetchFavicon(id, url);
+      setTimeout(() => NativeEvents.emit('favicon', { id, ok: true }), 300);
+    },
+    deleteFavicon(id) { IS_NATIVE && NB.deleteFavicon(id); },
+
     getDeviceInfo() { return IS_NATIVE ? parse(NB.getDeviceInfo(), {}) : mockDevice(); },
 
     getPref(key, fallback) {

@@ -42,6 +42,8 @@ class HomeActivity : Activity() {
     companion object {
         const val TAG = "ConsoleLauncher"
         const val EXTRA_RELOAD = "reload"
+        const val EXTRA_SHARE_TEXT = "share_text"
+        const val EXTRA_SHARE_SUBJECT = "share_subject"
         /** UI がこの時間内に ready() を呼ばなければセーフモードへ */
         private const val WATCHDOG_MS = 12_000L
         const val ORIGIN = "https://appassets.androidplatform.net"
@@ -51,6 +53,9 @@ class HomeActivity : Activity() {
     private lateinit var root: FrameLayout
     private var web: WebView? = null
     private lateinit var bridge: LauncherBridge
+    lateinit var geo: GeoLocator
+    /** UI 起動前に届いた共有 URL */
+    private var pendingShare: JSONObject? = null
     private val main = Handler(Looper.getMainLooper())
     private var uiReady = false
     private var insetsJson = JSONObject()
@@ -83,6 +88,7 @@ class HomeActivity : Activity() {
         setContentView(root)
 
         bridge = LauncherBridge(this)
+        geo = GeoLocator(this)
         createWebView()
         addSafeTab()
         // 前回のテーマで下地色を先に合わせ、起動時のチラつきを防ぐ
@@ -110,6 +116,8 @@ class HomeActivity : Activity() {
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         })
+
+        handleShare(intent)
 
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
@@ -225,6 +233,22 @@ class HomeActivity : Activity() {
     fun onUiReady() {
         uiReady = true
         main.removeCallbacks(watchdog)
+        pendingShare?.let { emit("share", it); pendingShare = null }
+    }
+
+    /** ShareActivity から渡された URL を JS へ（UI 未起動なら起動後に送る） */
+    private fun handleShare(intent: Intent?) {
+        val text = intent?.getStringExtra(EXTRA_SHARE_TEXT) ?: return
+        val data = JSONObject().put("text", text).put("subject", intent.getStringExtra(EXTRA_SHARE_SUBJECT).orEmpty())
+        intent.removeExtra(EXTRA_SHARE_TEXT)
+        if (uiReady) emit("share", data) else pendingShare = data
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == GeoLocator.REQ_LOCATION) {
+            geo.onPermissionResult(grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
+        }
     }
 
     fun goSafeMode(reason: String?) {
@@ -275,8 +299,10 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_RELOAD, false) || web == null) {
             createWebView()
+            handleShare(intent)
             return
         }
+        if (intent.hasExtra(EXTRA_SHARE_TEXT)) { handleShare(intent); return }
         // すでにホームにいる状態でホームボタン → UI をトップへ
         if (Intent.ACTION_MAIN == intent.action && intent.hasCategory(Intent.CATEGORY_HOME)) {
             emit("home", JSONObject())

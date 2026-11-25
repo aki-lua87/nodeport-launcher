@@ -35,6 +35,8 @@ import java.util.concurrent.Executors
  * ※ 将来 Compose 版に移行するときは、このクラスのデータ取得部分をそのまま流用できるよう
  *   「データを返すだけ」に留めている。
  */
+private val SAFE_ID = Regex("[A-Za-z0-9_-]+")
+
 class LauncherBridge(private val act: HomeActivity) {
 
     private val pm = act.packageManager
@@ -161,6 +163,45 @@ class LauncherBridge(private val act: HomeActivity) {
     @JavascriptInterface
     fun log(msg: String) { Log.i(HomeActivity.TAG, "[ui] $msg") }
 
+    // ---------- 位置情報ランチャー ----------
+
+    /** 現在地を 1 回取得（結果は "location" イベント） */
+    @JavascriptInterface
+    fun fetchLocation() { act.geo.fetch() }
+
+    /**
+     * URL の favicon を Google の favicon サービスから取得して端末に保存（"favicon" イベントで通知）。
+     * 一度保存したものは /fav/{id} から配信し、再取得しない。
+     */
+    @JavascriptInterface
+    fun fetchFavicon(id: String, url: String) {
+        worker.execute {
+            var ok = false
+            try {
+                val host = Uri.parse(url).host
+                if (!host.isNullOrBlank() && id.matches(SAFE_ID)) {
+                    val conn = java.net.URL("https://www.google.com/s2/favicons?domain=$host&sz=128")
+                        .openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 5000; conn.readTimeout = 5000
+                    if (conn.responseCode == 200) {
+                        val bytes = conn.inputStream.use { it.readBytes() }
+                        favFile(id).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+                        ok = true
+                    }
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                Log.w(HomeActivity.TAG, "favicon failed $url", e)
+            }
+            act.emit("favicon", JSONObject().put("id", id).put("ok", ok))
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteFavicon(id: String) { if (id.matches(SAFE_ID)) favFile(id).delete() }
+
+    private fun favFile(id: String) = java.io.File(act.filesDir, "fav/$id.png")
+
     // ---------- 保存 ----------
 
     @JavascriptInterface
@@ -256,6 +297,13 @@ class LauncherBridge(private val act: HomeActivity) {
                     WebResourceResponse("image/png", null, ByteArrayInputStream(png)).apply {
                         responseHeaders = mapOf("Cache-Control" to "max-age=86400")
                     }
+                }
+                path.startsWith("/fav/") -> {
+                    val id = url.lastPathSegment ?: return notFound()
+                    if (!id.matches(SAFE_ID)) return notFound()
+                    val f = favFile(id)
+                    if (!f.exists()) return notFound()
+                    WebResourceResponse("image/png", null, f.inputStream())
                 }
                 path.startsWith("/www/") -> {
                     val asset = path.removePrefix("/")
