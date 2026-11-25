@@ -23,14 +23,13 @@
 
   // ---------------------------------------------------------------- ノードマップ
   const NODES = {
-    overview: { x: 0, y: 0, en: 'OVERVIEW', jp: '概要', path: 'console', parent: null, scene: [0, 0, 0, 0] },
-    apps: { x: 0, y: 1, en: 'APPS', jp: 'アプリ', path: 'console/apps', parent: 'overview', scene: [1, 0, 0, 0] },
-    device: { x: -1, y: -1, en: 'DEVICE', jp: '端末', path: 'console/sys', parent: 'overview', scene: [0, 1, 0, 0] },
-    settings: { x: -2, y: -2, en: 'CONFIG', jp: '設定', path: 'console/sys/config', parent: 'device', scene: [0, 0.25, 1, 0] },
-    folders: { x: 1, y: -1, en: 'STACKS', jp: 'フォルダ', path: 'console/stack', parent: 'overview', scene: [0, 0, 0, 1] },
-    folder: { x: 2, y: -2, en: 'STACK', jp: 'フォルダ', path: 'console/stack/*', parent: 'folders', scene: [0, 0, 0.35, 1] },
+    overview: { x: 0, y: 0, en: 'OVERVIEW', jp: '概要', path: '', parent: null, scene: [0, 0, 0, 0] },
+    apps: { x: 0, y: 1, en: 'APPS', jp: 'アプリ', path: 'apps', parent: 'overview', scene: [1, 0, 0, 0] },
+    device: { x: -1, y: -1, en: 'DEVICE', jp: '端末', path: 'sys', parent: 'overview', scene: [0, 1, 0, 0] },
+    settings: { x: -2, y: -2, en: 'CONFIG', jp: '設定', path: 'sys/config', parent: 'device', scene: [0, 0.25, 1, 0] },
+    folders: { x: 1, y: -1, en: 'STACKS', jp: 'フォルダ', path: 'stack', parent: 'overview', scene: [0, 0, 0, 1] },
+    folder: { x: 2, y: -2, en: 'STACK', jp: 'フォルダ', path: 'stack/*', parent: 'folders', scene: [0, 0, 0.35, 1] },
   };
-  const MENU = ['overview', 'apps', 'device', 'settings', 'folders'];
   const ARROW = { '-1,-1': '↖', '0,-1': '↑', '1,-1': '↗', '-1,0': '←', '1,0': '→', '-1,1': '↙', '0,1': '↓', '1,1': '↘' };
   const DIRCLS = { '-1,-1': 'nw', '0,-1': 'n', '1,-1': 'ne', '-1,0': 'w', '1,0': 'e', '-1,1': 'sw', '0,1': 's', '1,1': 'se' };
 
@@ -56,7 +55,7 @@
   }
   const curFolder = () => S.folders.find((f) => f.id === S.folderId) || null;
   const slug = (s) => String(s).toLowerCase().replace(/\s+/g, '-').replace(/[^\w\-぀-ヿ一-鿿]/g, '');
-  const pathOf = (id) => id === 'folder' ? `console/stack/${slug(curFolder()?.name || 'null')}` : NODES[id].path;
+  const pathOf = (id) => id === 'folder' ? `stack/${slug(curFolder()?.name || 'null')}` : NODES[id].path;
 
   // ---------------------------------------------------------------- 永続化
   function load() {
@@ -66,6 +65,7 @@
     S.fx = Bridge.getPref('fx', 'mid');
     S.haptics = Bridge.getPref('haptics', true);
     S.theme = Bridge.getPref('theme2', 'node');
+    S.title = Bridge.getPref('title', 'DASHBOARD');
   }
   const save = (k) => Bridge.setPref(k === 'theme' ? 'theme2' : k, S[k]);
 
@@ -86,7 +86,6 @@
     S.events.unshift({ t, type, detail });
     S.events.length = Math.min(S.events.length, 40);
     $('#tick').textContent = `${t} ${type} ${detail}`.trim() + '   ' + S.events.slice(1, 4).map((e) => `${e.t} ${e.type}`).join('  ');
-    if (document.body.classList.contains('menu-open')) renderMenuEvents();
   }
   function haptic(k) { if (S.haptics) Bridge.haptic(k); }
   function toast(msg) {
@@ -149,7 +148,6 @@
     logEv('APP_LAUNCH', app.pkg);
     S.recent = [keyOf(app), ...S.recent.filter((k) => k !== keyOf(app))].slice(0, 12);
     save('recent');
-    $('#rmLast').textContent = 'LAST — ' + app.label;
     document.body.classList.add('launching');
     setTimeout(() => {
       const ok = Bridge.launchApp(app);
@@ -320,7 +318,6 @@
     BG.setScene(to.scene);
     document.body.style.setProperty('--camx', to.x);
     document.body.style.setProperty('--camy', to.y);
-    renderMenuItems();
   }
 
   /** 現在の画面を同じ場所で描き直す（データ更新時） */
@@ -543,6 +540,7 @@
     head(sc, { en: 'NODE://SYS/CONFIG', jp: '設定', sub: 'SYSTEM LINKS · LAUNCHER CONFIG' });
     sc.insertAdjacentHTML('beforeend', `
       <div class="sec-h stg">LAUNCHER <small>このランチャー</small></div>
+      <div class="opt stg"><div><b>ランチャー名</b><small>左上のタイトル</small></div><button class="seg-btn" id="titleBtn">${esc(S.title)} ✎</button></div>
       <div class="opt stg"><div><b>テーマ</b><small>見た目の切り替え</small></div>${seg('thSeg', [['mint', 'MINT'], ['cyber', 'CYBER'], ['node', 'NODE']], S.theme)}</div>
       <div class="opt stg"><div><b>背景エフェクト</b><small>LOW ほど電池にやさしい</small></div>${seg('fxSeg', [['high', 'HIGH'], ['mid', 'MID'], ['low', 'LOW'], ['off', 'OFF']], S.fx)}</div>
       <div class="opt stg"><div><b>触覚フィードバック</b><small>タップ時の振動</small></div>${seg('hpSeg', [['1', 'ON'], ['0', 'OFF']], S.haptics ? '1' : '0')}</div>
@@ -563,6 +561,17 @@
     const bindSeg = (id, fn) => sc.querySelectorAll(`#${id} button`).forEach((b) => b.onclick = () => {
       fn(b.dataset.v); haptic();
       sc.querySelectorAll(`#${id} button`).forEach((x) => x.classList.toggle('on', x === b));
+    });
+    $('#titleBtn', sc).onclick = () => openSheet({
+      title: 'ランチャー名', sub: 'TITLE',
+      body: (bd) => {
+        const inp = document.createElement('input'); inp.value = S.title; inp.maxLength = 16; bd.appendChild(inp);
+        ['DASHBOARD', 'NEXUS', 'SECTION', 'DIVE', 'CORE'].forEach((n) => act(bd, n, 'PRESET', () => { inp.value = n; }));
+        act(bd, '保存', 'SAVE', () => {
+          S.title = (inp.value.trim() || 'DASHBOARD').toUpperCase(); save('title');
+          $('#logo').textContent = S.title; closeSheet(); refresh();
+        });
+      },
     });
     bindSeg('thSeg', (v) => { if (v !== S.theme) { applyTheme(v, { animate: true }); save('theme'); logEv('THEME', v.toUpperCase()); } });
     bindSeg('fxSeg', (v) => { S.fx = v; save('fx'); BG.setQuality(v); logEv('FX', v.toUpperCase()); });
@@ -634,7 +643,6 @@
   function escapeToStock() {
     haptic('long');
     logEv('ESCAPE', 'SAFE_MODE');
-    closeMenu();
     Bridge.openSafeMode();
   }
 
@@ -690,39 +698,6 @@
     el.addEventListener('click', (e) => e.preventDefault());
   }
 
-  // ---------------------------------------------------------------- ルートメニュー
-  function renderMenuItems() {
-    $('#rmItems').innerHTML = MENU.map((id) => {
-      const n = NODES[id];
-      const on = S.screen === id || (id === 'folders' && S.screen === 'folder');
-      return `<li class="${on ? 'on' : ''}"><button data-go="${id}">${n.en}<span class="jp">${n.jp}</span><span class="n">[${n.x >= 0 ? '+' : ''}${n.x},${-n.y >= 0 ? '+' : ''}${-n.y}]</span></button></li>`;
-    }).join('');
-    $('#rmItems').querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { closeMenu(); go(b.dataset.go); });
-  }
-  function renderMenuEvents() {
-    $('#rmEvents').innerHTML = S.events.slice(0, 14).map((e) => `<li><span>${e.t}</span>${esc(e.type)}</li>`).join('');
-  }
-  function renderMenuStatus() {
-    const d = S.device || {};
-    const bat = d.battery || {}, ram = d.ram || {}, st = d.storage || {}, net = d.network || {};
-    $('#rmOnline').innerHTML = `
-      <dt>NET</dt><dd>${esc(net.type || '--')}</dd>
-      <dt>BAT</dt><dd>${bat.level ?? '--'}% ${bat.charging ? '⚡' : ''}</dd>
-      <dt>RAM</dt><dd>${GB((ram.total || 0) - (ram.avail || 0))} / ${GB(ram.total || 0)} G</dd>
-      <dt>APPS</dt><dd>${S.apps.length}</dd>
-      <dt>STACKS</dt><dd>${S.folders.length}</dd>`;
-    const lane = (k, v, t) => `<div class="lane"><span class="k" style="font-size:10px">${k}</span><span class="bar"><i style="width:${clamp01(v) * 100}%"></i></span><span class="v" style="font-size:9px">${t}</span></div>`;
-    $('#rmLanes').innerHTML =
-      lane('電池', (bat.level || 0) / 100, (bat.level ?? '--') + '') +
-      lane('記憶', ram.total ? 1 - ram.avail / ram.total : 0, ram.total ? Math.round((1 - ram.avail / ram.total) * 100) + '' : '--') +
-      lane('容量', st.total ? 1 - st.avail / st.total : 0, st.total ? Math.round((1 - st.avail / st.total) * 100) + '' : '--');
-  }
-  function openMenu() {
-    refreshDevice();
-    renderMenuItems(); renderMenuEvents(); renderMenuStatus();
-    document.body.classList.add('menu-open'); haptic();
-  }
-  function closeMenu() { document.body.classList.remove('menu-open'); }
 
   // ---------------------------------------------------------------- 端末情報・時計
   function refreshDevice() {
@@ -773,8 +748,7 @@
       const t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
       if (mode === null && Math.hypot(dx, dy) > 12) {
         mode = 'none';
-        const menuOpen = document.body.classList.contains('menu-open');
-        if (!edge && !blocked && !menuOpen && !sheetOpen() && S.page) {
+        if (!blocked && !sheetOpen() && S.page) {
           const [fx, fy] = dir8(dx, dy);
           let cx = -fx, cy = -fy;                     // 指と逆方向へカメラが進む
           let nb = neighbor(S.screen, cx, cy);
@@ -824,10 +798,7 @@
         return;
       }
       if (dt > 600) return;
-      const menuOpen = document.body.classList.contains('menu-open');
-      if (!menuOpen && edge && dx > 60 && Math.abs(dy) < 60) openMenu();
-      else if (menuOpen && dx < -60 && Math.abs(dy) < 80) closeMenu();
-      else if (!menuOpen && onTop && dy > 50 && Math.abs(dx) < 50) { Bridge.expandNotifications(); logEv('SHADE', 'OPEN'); }
+      if (onTop && dy > 50 && Math.abs(dx) < 50) { Bridge.expandNotifications(); logEv('SHADE', 'OPEN'); }
     }, { passive: true });
   }
 
@@ -860,13 +831,12 @@
     NativeEvents.on('screen', ({ on }) => { if (!on) BG.stop(); });
     NativeEvents.on('back', () => {
       if (!$('#sheet').classList.contains('hidden')) return closeSheet();
-      if (document.body.classList.contains('menu-open')) return closeMenu();
       if (S.dockEdit) return setDockEdit(false);
       const p = NODES[S.screen]?.parent;
       if (p) go(p);
     });
     NativeEvents.on('home', () => {
-      closeSheet(); closeMenu(); if (S.dockEdit) setDockEdit(false); S.query = '';
+      closeSheet(); if (S.dockEdit) setDockEdit(false); S.query = '';
       if (S.screen !== 'overview') go('overview');
     });
   }
@@ -880,14 +850,12 @@
     BG.quality = S.fx;
     BG.init($('#bg'));
     applyTheme(S.theme);
+    $('#logo').textContent = S.title;
     bindNative();
     bindGestures();
 
-    $('#rootBtn').onclick = openMenu;
-    $('#scrim').onclick = closeMenu;
-    $('#escStock').onclick = escapeToStock;
-    $('#escHome').onclick = () => { haptic(); Bridge.openHomeSettings(); };
-    $('#escReload').onclick = () => Bridge.reload();
+    // 左上タイトル: タップで概要へ / 長押しでセーフモード（脱出経路）
+    press($('#rootBtn'), () => { haptic(); if (S.screen !== 'overview') go('overview'); }, escapeToStock);
     $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
     // 時計 → 時計アプリ / 日付 → カレンダー
     $('#dT').onclick = () => { haptic(); logEv('OPEN', 'CLOCK'); Bridge.openClock(); };
@@ -909,7 +877,6 @@
     setInterval(() => {
       if (document.body.classList.contains('paused')) return;
       refreshDevice();
-      if (document.body.classList.contains('menu-open')) renderMenuStatus();
     }, 15000);
 
     renderDock();

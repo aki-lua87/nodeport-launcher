@@ -24,7 +24,7 @@
     <g id="ticks"></g>
   </g>
   <g class="r r2">
-    <text class="curve"><textPath href="#ringText">MEMORY · TRAJECTORY · SESSIONS · CONSOLE · OVERVIEW · METRICS · </textPath></text>
+    <text class="curve"><textPath href="#ringText">MEMORY · TRAJECTORY · SESSIONS · NETWORK · OVERVIEW · METRICS · </textPath></text>
   </g>
   <g class="r r3">
     <circle r="300" class="thin"/>
@@ -45,10 +45,9 @@
 
 <div id="app">
   <header id="top">
-    <button id="rootBtn" class="root-tab" aria-label="ルートメニュー">
-      <span class="logo">CONSOLE</span>
-      <span class="chip ink">ONLINE</span>
-      <span class="burger"><i></i><i></i><i></i></span>
+    <!-- タップ: 概要へ / 長押し: セーフモード（脱出経路） -->
+    <button id="rootBtn" class="root-tab" aria-label="ホーム">
+      <span class="logo" id="logo">DASHBOARD</span>
     </button>
     <div class="datebox" id="datebox">
       <div class="date"><span class="y" id="dY">2026</span><span class="sl">/</span><span class="md" id="dMD">11/25</span><span class="dow" id="dW">WED</span></div>
@@ -58,7 +57,7 @@
   </header>
 
   <!-- 現在地（電脳空間のアドレス）。遷移時に書き換わる -->
-  <div id="addr"><span class="proto">node://</span><span id="addrPath">console</span><span class="caret"></span><span id="addrXY">[+0,+0]</span></div>
+  <div id="addr"><span class="proto">node://</span><span id="addrPath"></span><span class="caret"></span><span id="addrXY">[+0,+0]</span></div>
 
   <div id="stage">
     <!-- .page がここに生成される（ノードごとに独立したレイアウト） -->
@@ -73,38 +72,6 @@
     <div id="dock"></div>
   </footer>
 </div>
-
-<!-- ルートメニュー（左上から展開） -->
-<div id="scrim"></div>
-<nav id="rootMenu" aria-label="ルートメニュー">
-  <div class="rm-head"><span class="logo">CONSOLE</span><span class="chip ink">ONLINE</span></div>
-  <ul id="rmItems"></ul>
-
-  <div class="rm-block">
-    <div class="rm-h"><b>ONLINE</b><span class="chip ink">稼働中</span></div>
-    <dl id="rmOnline"></dl>
-    <div class="rm-last" id="rmLast">LAST — none</div>
-  </div>
-
-  <div class="rm-block">
-    <div class="rm-h small"><b>EVENTS</b><span>LIVE</span></div>
-    <ol id="rmEvents"></ol>
-  </div>
-
-  <div class="rm-block">
-    <div class="rm-h small"><b>LANES</b><span>LOAD</span></div>
-    <div id="rmLanes"></div>
-  </div>
-
-  <!-- 脱出経路: ルート上に常設 -->
-  <div class="rm-escape">
-    <button id="escStock" class="esc red">⏻ RETURN TO STOCK LAUNCHER<small>普段のランチャーに戻す</small></button>
-    <div class="esc-row">
-      <button id="escHome" class="esc">HOME APP 設定</button>
-      <button id="escReload" class="esc">RELOAD UI</button>
-    </div>
-  </div>
-</nav>
 
 <!-- アクションシート -->
 <div id="sheet" class="hidden">
