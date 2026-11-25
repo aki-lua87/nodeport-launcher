@@ -818,7 +818,7 @@ html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient
 .dark .spec { background: rgba(var(--p-rgb), .9); }
 
 /* ---- 2 段階遷移: 旧画面は奥へ沈んで消え → 新画面の部品が進行方向から組み上がる ---- */
-.page.cam-out { animation: sinkOut .3s cubic-bezier(.4, 0, .6, 1) forwards; }
+.page.cam-out, .page.cam-in.cam-out { animation: sinkOut .3s cubic-bezier(.4, 0, .6, 1) forwards; }
 @keyframes sinkOut {
   0% { transform: translate(var(--fx, 0), var(--fy, 0)); opacity: 1; filter: none; }
   100% { transform: translate(calc(var(--fx, 0px) * .5), calc(var(--fy, 0px) * .5)) scale(.84); opacity: 0; filter: blur(4px) brightness(.6); }

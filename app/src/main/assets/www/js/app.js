@@ -291,19 +291,24 @@
     S.screen = id; S.page = page;
     document.body.dataset.screen = id;
     // 遷移時は旧画面が沈みきってから部品を出す
-    renderInto(page, id, { delay: animate ? 280 : 160 });
+    renderInto(page, id, { delay: animate ? 320 : 160 });
 
     if (old) {
       if (animate) {
         old.style.setProperty('--dx', dx); old.style.setProperty('--dy', dy);
         old.style.setProperty('--fx', fromPx[0] + 'px'); old.style.setProperty('--fy', fromPx[1] + 'px');
-        old.style.transform = '';
+        old.style.transform = ''; old.style.opacity = '';
+        // 到着時の cam-in が残っていると退場アニメが打ち消されるので外す
+        // 部品の登場アニメは今の見た目のまま止めてから沈める（クラス変更で再生し直さないように）
+        old.querySelectorAll('.stg, .orbit .ico-btn').forEach((c) => (c.style.animation = 'none'));
+        old.classList.remove('cam-in', 'dragging', 'snap');
         old.classList.add('cam-out');
         page.style.setProperty('--dx', dx); page.style.setProperty('--dy', dy);
         page.classList.add('cam-in');
         const kill = () => old.remove();
-        old.addEventListener('animationend', kill, { once: true });
-        setTimeout(kill, 900);
+        // 子要素のアニメ終了イベントは無視（バブリングで早期に消えないように）
+        old.addEventListener('animationend', (e) => { if (e.target === old) kill(); });
+        setTimeout(kill, 450);
         playWarp(dx, dy);
         haptic();
         logEv('ROUTE', '/' + pathOf(id));
