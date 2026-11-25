@@ -896,3 +896,8 @@ html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient
 .geo-pt.mini { width: 52px; }
 .geo-pt.mini img, .geo-pt.mini .glyph { width: 28px; height: 28px; border-radius: 8px; }
 .geo-pt.mini span { max-width: 52px; font-size: 8px; }
+
+/* GEO: 回転するスイープは廃止。取得中は中心の点だけが速く脈打つ */
+.geo-radar.locating .geo-you { animation-duration: .7s; }
+.geo-radar.nofix .geo-you { opacity: .4; }
+.geo-empty { text-align: center; }

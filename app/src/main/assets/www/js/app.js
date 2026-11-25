@@ -26,6 +26,7 @@
     overview: { x: 0, y: 0, en: 'OVERVIEW', jp: '概要', path: '', parent: null, scene: [0, 0, 0, 0] },
     apps: { x: 0, y: 1, en: 'APPS', jp: 'アプリ', path: 'apps', parent: 'overview', scene: [1, 0, 0, 0] },
     geo: { x: 0, y: -1, en: 'GEO', jp: '現在地', path: 'geo', parent: 'overview', scene: [0, 1, 0, 0] },
+    places: { x: 0, y: -2, en: 'PLACES', jp: '登録地点', path: 'geo/places', parent: 'geo', scene: [0, 0.3, 0.8, 0] },
     device: { x: -1, y: 0, en: 'DEVICE', jp: '端末', path: 'sys', parent: 'overview', scene: [0, 0, 0.6, 0] },
     settings: { x: -2, y: 0, en: 'CONFIG', jp: '設定', path: 'sys/config', parent: 'device', scene: [0, 0, 1, 0] },
     folders: { x: 1, y: 0, en: 'STACKS', jp: 'フォルダ', path: 'stack', parent: 'overview', scene: [0, 0, 0, 1] },
@@ -339,7 +340,7 @@
 
   function renderInto(page, id, { quiet, delay = 160 } = {}) {
     page.innerHTML = '';
-    ({ overview: pOverview, geo: pGeo, apps: pApps, device: pDevice, settings: pSettings, folders: pFolders, folder: pFolder })[id](page);
+    ({ overview: pOverview, geo: pGeo, places: pPlaces, apps: pApps, device: pDevice, settings: pSettings, folders: pFolders, folder: pFolder })[id](page);
     if (!quiet) {
       page.querySelectorAll('.stg').forEach((c, i) => (c.style.animationDelay = `${delay + Math.min(i, 14) * 36}ms`));
     } else page.querySelectorAll('.stg').forEach((c) => (c.style.animation = 'none'));
@@ -702,7 +703,7 @@
       S.geoWaiters.length = 0;
       toast(geoErr(e.error)); logEv('GEO_FAIL', e.error);
     }
-    if (S.screen === 'geo') refresh();
+    if (S.screen === 'geo' || S.screen === 'places') refresh();
   }
 
   /** 現在地から半径内の登録（近い順、同じアプリ / URL は一番近い 1 件だけ） */
@@ -735,7 +736,7 @@
     if (p.kind === 'url') Bridge.fetchFavicon(p.id, p.url);
     haptic('confirm'); logEv('GEO_REG', placeLabel(p));
     toast(`${placeLabel(p)} を現在地に登録しました`);
-    if (S.screen === 'geo') refresh();
+    if (S.screen === 'geo' || S.screen === 'places') refresh();
   }
   function registerApp(a, memo = '') {
     withLocation((loc) => savePlace({ kind: 'app', key: keyOf(a), pkg: a.pkg, label: a.label, memo }, loc));
@@ -883,10 +884,10 @@
     head(sc, { en: 'NODE://GEO', jp: '現在地', sub, align: 'center', count: g.loc ? near.length : null });
 
     // レーダー: 中心が自分、登録地点を方角と距離で配置
-    const pts = g.loc ? radarPoints(near.slice(0, 16), g.loc, R) : '';
+    const pts = g.loc ? radarPoints(near.slice(0, 24), g.loc, R) : '';
     sc.insertAdjacentHTML('beforeend', `
       <div class="geo-radar stg ${g.state === 'locating' ? 'locating' : ''} ${g.loc ? '' : 'nofix'}">
-        <div class="sweep"></div><div class="gr r1"></div><div class="gr r2"></div><div class="gr r3"></div>
+        <div class="gr r1"></div><div class="gr r2"></div><div class="gr r3"></div>
         <div class="geo-you"></div>${pts}
         <div class="geo-scale">${g.loc ? 'R ' + fmtDist(R) : (g.state === 'locating' ? 'SCANNING…' : '')}</div>
       </div>
@@ -896,18 +897,12 @@
         <button class="seg-btn" id="gAdd">＋ 登録</button>
       </div>`);
     if (g.loc) {
-      sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">NEARBY <small>この周辺（半径 ${S.geoRadius ? fmtDist(S.geoRadius) : '∞'} 内）${near.length}件</small></div>` +
-        (near.length ? `<div class="rows stg">${near.map(({ p, d }) => placeRow(p, fmtDist(d))).join('')}</div>`
-          : '<p class="note stg">この周辺に登録はありません —「＋ 登録」で現在地に紐づけられます</p>'));
+      if (!near.length) sc.insertAdjacentHTML('beforeend', '<p class="note stg geo-empty">この周辺（半径内）に登録はありません —「＋ 登録」で現在地に紐づけられます</p>');
       if (sug.length) {
         sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">SUGGEST <small>よく使う — タップでここにも登録</small></div>
           <div class="strip stg" id="gSug">${sug.map((a) => icoBtn(a)).join('')}</div>`);
       }
     }
-    const all = [...S.places].sort((a, b) => b.created - a.created);
-    sc.insertAdjacentHTML('beforeend', `<div class="sec-h stg">ALL PLACES <small>全地点の登録 ${all.length}件 · 長押しで編集・削除</small></div>` +
-      (all.length ? `<div class="rows stg">${all.map((p) => placeRow(p, g.loc ? fmtDist(distM(g.loc, p)) : '--')).join('')}</div>`
-        : '<p class="note stg">まだ登録がありません。アプリの長押しメニューや、他アプリの「共有 → 現在地に登録」からも追加できます</p>'));
 
     $('#gScan', sc).onclick = () => { haptic(); requestLocation(true); };
     $('#gAdd', sc).onclick = () => { haptic(); registerSheet('app'); };
@@ -927,6 +922,50 @@
       }));
     });
     fixImgs(sc);
+  }
+
+
+  // ---------------------------------------------------------------- [0,-2] 登録地点の管理
+  const PLACE_SORTS = [['near', '近い順'], ['new', '新しい順'], ['uses', 'よく使う順']];
+  function pPlaces(el) {
+    const g = S.geo;
+    el.innerHTML = '<div class="scroll"></div>';
+    const sc = $('.scroll', el);
+    head(sc, { en: 'NODE://GEO/PLACES', jp: '登録地点', sub: 'TAP → EDIT · 全地点の登録を管理', count: S.places.length });
+    S.placeSort ||= 'near';
+    sc.insertAdjacentHTML('beforeend', `
+      <div class="search stg"><span class="no">⌕</span><input id="pq" type="search" placeholder="名前・メモ・URL で絞り込み" value="${esc(S.placeQuery || '')}" autocomplete="off"><span class="count" id="pqc"></span></div>
+      <div class="geo-ctl stg" style="justify-content:flex-start">
+        <div class="seg" id="pSort">${PLACE_SORTS.map(([v, l]) => `<button data-v="${v}" class="${S.placeSort === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <button class="seg-btn" id="pAdd">＋ 登録</button>
+      </div>
+      <div class="rows stg" id="pRows"></div>`);
+    const fill = () => {
+      const q = (S.placeQuery || '').trim().toLowerCase();
+      let list = S.places.filter((p) => !q || [placeLabel(p), p.memo, p.url, p.pkg, p.label].some((v) => String(v || '').toLowerCase().includes(q)));
+      const dist = (p) => (g.loc ? distM(g.loc, p) : Infinity);
+      if (S.placeSort === 'near' && g.loc) list.sort((a, b) => dist(a) - dist(b));
+      else if (S.placeSort === 'uses') list.sort((a, b) => (b.uses || 0) - (a.uses || 0) || b.created - a.created);
+      else list.sort((a, b) => b.created - a.created);
+      $('#pqc', sc).textContent = `${list.length}/${S.places.length}`;
+      const box = $('#pRows', sc);
+      box.innerHTML = list.length ? list.map((p) => placeRow(p, g.loc ? fmtDist(dist(p)) : '--')).join('')
+        : '<p class="note">まだ登録がありません。↓ GEO の「＋ 登録」、アプリの長押し →「現在地に登録」、他アプリの共有 →「現在地に登録」から追加できます</p>';
+      box.querySelectorAll('[data-id]').forEach((b) => {
+        const p = S.places.find((x) => x.id === b.dataset.id);
+        if (p) press(b, () => { haptic(); placeSheet(p); }, () => placeSheet(p));
+      });
+      fixImgs(box);
+    };
+    $('#pq', sc).addEventListener('input', (e) => { S.placeQuery = e.target.value; fill(); });
+    sc.querySelectorAll('#pSort button').forEach((b) => (b.onclick = () => {
+      S.placeSort = b.dataset.v; haptic();
+      sc.querySelectorAll('#pSort button').forEach((x) => x.classList.toggle('on', x === b));
+      fill();
+    }));
+    $('#pAdd', sc).onclick = () => { haptic(); registerSheet('app'); };
+    if (!g.loc && S.placeSort === 'near') $('#pqc', sc).title = '現在地未取得';
+    fill();
   }
 
   function escapeToStock() {
@@ -1120,7 +1159,7 @@
       } else BG.stop();
     });
     NativeEvents.on('location', onLocation);
-    NativeEvents.on('favicon', () => { if (S.screen === 'geo') refresh(); });
+    NativeEvents.on('favicon', () => { if (S.screen === 'geo' || S.screen === 'places') refresh(); });
     // 他アプリの共有から URL を受け取った → GEO へ移動して URL 登録シートを開く
     NativeEvents.on('share', ({ text, subject }) => {
       const m = String(text || '').match(/https?:\/\/\S+/);
