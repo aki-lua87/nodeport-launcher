@@ -69,12 +69,22 @@ class GeoLocator(private val act: HomeActivity) {
         }
         main.postDelayed(timeout, TIMEOUT_MS)
         try {
-            lm.getCurrentLocation(provider, null, act.mainExecutor) { loc ->
-                if (done) return@getCurrentLocation
+            val consumer = java.util.function.Consumer<Location?> { loc ->
+                if (done) return@Consumer
                 done = true; busy = false
                 main.removeCallbacks(timeout)
                 val l = loc ?: lastKnown(lm)
                 if (l != null) emitLocation(l, stale = loc == null) else emitError("unavailable")
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                // 半径 100m でも使えるよう高精度で 1 回だけ測る
+                val req = android.location.LocationRequest.Builder(0L)
+                    .setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY)
+                    .setDurationMillis(TIMEOUT_MS)
+                    .build()
+                lm.getCurrentLocation(provider, req, null, act.mainExecutor, consumer)
+            } else {
+                lm.getCurrentLocation(provider, null, act.mainExecutor, consumer)
             }
         } catch (e: Exception) {
             done = true; busy = false

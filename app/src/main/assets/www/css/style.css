@@ -884,3 +884,7 @@ html[data-theme="node"] .row:nth-child(3n+1) .body { background: linear-gradient
 .pick { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); text-align: left; font-weight: 700; font-size: 13px; color: var(--hi); }
 .pick img { width: 28px; height: 28px; border-radius: 7px; }
 .pick:active { background: rgba(var(--c-rgb), .25); }
+
+/* 危険な操作（削除など）はダーク系テーマでも赤く */
+.dark #shBody .act.red { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 12px rgba(255, 70, 60, .4); }
+.dark #shBody .act.red small { color: #fff; }
