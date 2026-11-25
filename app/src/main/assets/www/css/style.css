@@ -484,7 +484,8 @@ body.launching #app { animation: launchOut .28s ease-in forwards; }
 }
 #addr .proto { color: var(--muted); }
 #addrPath { color: var(--hi); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
-#addr .caret { flex: 0 0 7px; height: 13px; background: var(--ink); margin-left: 2px; animation: blink 1s steps(1) infinite; }
+#addr .caret { flex: 0 0 7px; height: 13px; background: var(--ink); margin-left: 2px; display: none; }
+#addr.typing .caret { display: block; }
 #addrXY { margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 9px; }
 #addr.typing { box-shadow: 0 0 14px rgba(var(--c-rgb), .55); }
 #addr.typing #addrPath { color: var(--cyan); }

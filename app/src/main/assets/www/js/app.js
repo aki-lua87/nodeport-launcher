@@ -207,13 +207,12 @@
         if (inDock) act(b, 'ドックを並べ替え', 'REORDER', () => { closeSheet(); setDockEdit(true); });
         const inF = S.screen === 'folder' ? curFolder() : null;
         if (inF && inF.apps.includes(k)) {
-          act(b, `フォルダ「${inF.name}」から外す`, 'REMOVE', () => {
+          act(b, 'フォルダから削除', 'REMOVE', () => {
             inF.apps = inF.apps.filter((x) => x !== k); save('folders'); closeSheet(); refresh();
             logEv('STACK_OUT', inF.name); toast('フォルダから外しました');
           });
-          if (inF.apps.length > 1) act(b, 'フォルダ内を並べ替え', 'REORDER', () => folderAppsOrder(inF));
         }
-        act(b, 'フォルダに追加 / 移動', 'STACK', () => folderPicker(a));
+        if (!inF) act(b, 'フォルダに追加', 'STACK', () => folderPicker(a));
         act(b, '現在地に登録', 'GEO', () => memoSheet(a));
         act(b, 'アプリ情報', 'APP INFO', () => { closeSheet(); Bridge.openAppInfo(a); });
         act(b, 'アンインストール', 'UNINSTALL', () => { closeSheet(); Bridge.uninstallApp(a); }, 'red');
@@ -273,7 +272,6 @@
             },
           });
         });
-        if (f.apps.length > 1) act(b, 'フォルダ内のアプリを並べ替え', 'REORDER APPS', () => folderAppsOrder(f));
         if (S.folders.length > 1) act(b, 'フォルダの順番を並べ替え', 'REORDER STACKS', () => foldersOrder());
         act(b, 'フォルダを削除（アプリは消えません）', 'DELETE', () => {
           S.folders = S.folders.filter((x) => x !== f); save('folders'); closeSheet(); logEv('STACK_DEL', f.name);
@@ -342,17 +340,6 @@
       },
     });
   }
-  function folderAppsOrder(f) {
-    const known = f.apps.filter((k) => S.byKey.has(k));
-    reorderSheet({
-      title: f.name, sub: 'アプリの並べ替え · DRAG ≡',
-      items: known.map((k) => { const a = S.byKey.get(k); return { k, label: a.label, img: Bridge.iconUrl(a) }; }),
-      onChange: (keys) => {
-        // アンインストール済みなど表示外のキーは末尾に残す
-        f.apps = [...keys, ...f.apps.filter((k) => !keys.includes(k))]; save('folders'); logEv('STACK_SORT', f.name);
-      },
-    });
-  }
 
   // ---------------------------------------------------------------- ナビゲーション
   /** 画面を移動。カメラが隣のノードへ飛び、アドレスが書き換わる */
@@ -375,25 +362,38 @@
     $('#stage').insertBefore(page, $('#links'));
     S.screen = id; S.page = page;
     document.body.dataset.screen = id;
-    // 遷移時は旧画面が沈みきってから部品を出す
-    renderInto(page, id, { delay: animate ? 320 : 160 });
+    // 遷移: 旧画面と新画面が隣り合ったまま、スワイプ方向へ一緒に流れる（部品の個別アニメは無し）
+    renderInto(page, id, { quiet: animate, delay: 160 });
 
     if (old) {
       if (animate) {
-        old.style.setProperty('--dx', dx); old.style.setProperty('--dy', dy);
-        old.style.setProperty('--fx', fromPx[0] + 'px'); old.style.setProperty('--fy', fromPx[1] + 'px');
-        old.style.transform = ''; old.style.opacity = '';
-        // 到着時の cam-in が残っていると退場アニメが打ち消されるので外す
-        // 部品の登場アニメは今の見た目のまま止めてから沈める（クラス変更で再生し直さないように）
+        const st = $('#stage');
+        const W = st.clientWidth + 28, H = st.clientHeight + 28;
+        const [fx, fy] = fromPx;
+        const ease = 'cubic-bezier(.22, .8, .24, 1)';
+        const dur = Math.round(380 - Math.min(140, Math.hypot(fx, fy) * 0.6)); // 引っ張った分だけ短く
         old.querySelectorAll('.stg, .orbit .ico-btn').forEach((c) => (c.style.animation = 'none'));
         old.classList.remove('cam-in', 'dragging', 'snap');
-        old.classList.add('cam-out');
-        page.style.setProperty('--dx', dx); page.style.setProperty('--dy', dy);
-        page.classList.add('cam-in');
+        old.style.pointerEvents = 'none';
+        old.style.transform = ''; old.style.opacity = '';
+        let oldAnim;
+        if (dx || dy) {
+          oldAnim = old.animate([
+            { transform: `translate(${fx}px, ${fy}px)` },
+            { transform: `translate(${-dx * W}px, ${-dy * H}px)` },
+          ], { duration: dur, easing: ease, fill: 'forwards' });
+          page.animate([
+            { transform: `translate(${dx * W + fx}px, ${dy * H + fy}px)` },
+            { transform: 'translate(0, 0)' },
+          ], { duration: dur, easing: ease });
+        } else {
+          // 同じ場所での切り替え（フォルダ → 別フォルダ）は短いクロスフェード
+          oldAnim = old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
+          page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 80, fill: 'backwards' });
+        }
         const kill = () => old.remove();
-        // 子要素のアニメ終了イベントは無視（バブリングで早期に消えないように）
-        old.addEventListener('animationend', (e) => { if (e.target === old) kill(); });
-        setTimeout(kill, 450);
+        oldAnim.onfinish = kill;
+        setTimeout(kill, dur + 200);
         playWarp(dx, dy);
         haptic();
         logEv('ROUTE', '/' + pathOf(id));
@@ -1259,10 +1259,10 @@
       }
       if (mode !== 'pan') return;
       e.preventDefault();
-      drag = [dx * 0.55, dy * 0.55];
+      // 進む方向の軸だけ指について動く
+      drag = tdir.startsWith('0,') ? [0, dy * 0.85] : [dx * 0.85, 0];
       S.page.classList.add('dragging');
-      S.page.style.transform = `translate(${drag[0]}px, ${drag[1]}px) scale(${1 - Math.min(0.12, Math.hypot(dx, dy) / 2000)})`;
-      S.page.style.opacity = String(1 - Math.min(0.5, Math.hypot(dx, dy) / 600));
+      S.page.style.transform = `translate(${drag[0]}px, ${drag[1]}px)`;
     }, { passive: false });
 
     addEventListener('touchend', (e) => {
