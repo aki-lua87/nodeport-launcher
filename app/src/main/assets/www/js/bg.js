@@ -237,7 +237,7 @@ void main(){
   const BG = {
     quality: 'mid', // high | mid | low | off
     canvas: null, gl: null, u: {},
-    running: false, last: 0, t0: performance.now(), pausedAt: 0, pauseTotal: 0,
+    running: false, last: 0, pokeAt: 0, t0: performance.now(), pausedAt: 0, pauseTotal: 0,
     heat: 1,
     theme: 2, themeTarget: 2,
     cam: [0, 0], camTarget: [0, 0],
@@ -251,7 +251,9 @@ void main(){
     setCamera(x, y) { this.camTarget = [x, y]; this.kick(); },
     /** 画面ごとの追加レイヤー: [rain, radar, grid, orbit] */
     setScene(w) { this.sceneTarget = w.slice(); this.kick(); },
+    poke() { this.pokeAt = performance.now(); },
     kick() {
+      this.poke();
       if (!this.running) {
         this.theme = this.themeTarget; this.cam = this.camTarget.slice(); this.scene = this.sceneTarget.slice();
         this.drawOnce();
@@ -281,6 +283,7 @@ void main(){
       for (const n of ['uRes', 'uTime', 'uTheme', 'uCam', 'uScene', 'uHeat']) this.u[n] = gl.getUniformLocation(pr, n);
       addEventListener('resize', () => this.resize());
       this.resize();
+      addEventListener('pointerdown', () => this.poke(), { passive: true, capture: true });
       this.start();
     },
 
@@ -294,7 +297,8 @@ void main(){
     },
     resize() {
       if (!this.gl) return;
-      const s = this.settings().scale * Math.min(devicePixelRatio || 1, 3);
+      // 背景はぼかし主体なので端末解像度まで上げない（DPR 2 で頭打ち）
+      const s = this.settings().scale * Math.min(devicePixelRatio || 1, 2);
       this.canvas.width = Math.max(2, Math.round(innerWidth * s));
       this.canvas.height = Math.max(2, Math.round(innerHeight * s));
       this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -322,7 +326,10 @@ void main(){
     loop(now) {
       if (!this.running) return;
       requestAnimationFrame((n) => this.loop(n));
-      if (now - this.last < 1000 / this.settings().fps - 2) return;
+      // 操作が 10 秒ない間は fps を半分に落とす（遷移中・操作中は通常 fps）
+      const idle = now - this.pokeAt > 10000;
+      const fps = this.settings().fps / (idle ? 2 : 1);
+      if (now - this.last < 1000 / fps - 2) return;
       this.last = now;
       this.draw(now);
     },
@@ -330,6 +337,7 @@ void main(){
       if (!this.gl || this.running || this.quality === 'off') return;
       if (this.pausedAt) { this.pauseTotal += performance.now() - this.pausedAt; this.pausedAt = 0; }
       this.running = true;
+      this.poke();
       requestAnimationFrame((n) => this.loop(n));
     },
     stop() {

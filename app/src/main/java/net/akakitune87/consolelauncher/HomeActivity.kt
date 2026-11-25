@@ -328,11 +328,13 @@ class HomeActivity : Activity() {
 
     override fun onStop() {
         web?.onPause() // 背景アニメ停止で電池節約
+        web?.pauseTimers() // JS のタイマー（時計・端末情報の更新）も止める
         super.onStop()
     }
 
     override fun onStart() {
         super.onStart()
+        web?.resumeTimers()
         web?.onResume()
     }
 
