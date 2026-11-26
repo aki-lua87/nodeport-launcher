@@ -143,3 +143,7 @@ git switch -c try-mint design/mint-v1
 - `LauncherBridge.kt` のデータ取得部分（アプリ一覧・端末情報など）はそのまま流用可能
 - `bg.js` の GLSL はほぼそのまま AGSL（RuntimeShader）に移植可能
 - CSS の色・フォント・寸法（`:root` の変数）がデザイントークンになります
+
+## ライセンス
+
+MIT License（[LICENSE](LICENSE)）
