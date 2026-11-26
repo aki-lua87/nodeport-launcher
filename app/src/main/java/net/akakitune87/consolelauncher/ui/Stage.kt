@@ -105,6 +105,7 @@ class Nav(private val s: NodeState) {
         }
         val cur = NODES[current]!!
         if (id == current) { drag = Offset.Zero; dragTarget = null; return }
+        if (s.dockEdit && id != "overview") s.dockEdit = false
         val dx = sign((to.x - cur.x).toFloat()).toInt()
         val dy = sign((to.y - cur.y).toFloat()).toInt()
         // 遷移中にさらに移動した時は、現在ページの今の位置から続ける
@@ -129,12 +130,19 @@ class Nav(private val s: NodeState) {
         } ?: run { from = null; null }
     }
 
+    /** 戻る: シート → ドック編集 → 親ノード */
     fun back() {
+        if (s.sheet != null) { s.closeSheet(); return }
+        if (s.dockEdit) { s.dockEdit = false; return }
         val p = NODES[current]?.parent ?: return
         go(p)
     }
 
-    fun home() { if (current != "overview") go("overview") }
+    /** ホームボタン: すべて閉じて概要へ */
+    fun home() {
+        s.closeSheet(); s.dockEdit = false; s.query = ""
+        if (current != "overview") go("overview")
+    }
 
     /** ページ id の現在の表示位置（px） */
     fun offsetOf(id: String): Offset {
@@ -153,13 +161,17 @@ class Nav(private val s: NodeState) {
     }
 
     // ---- スクロール領域（縦スワイプはスクロールが端にある時だけノード移動） ----
-    private class Scroller(val page: String, val coords: () -> LayoutCoordinates?, val state: ScrollableState)
+    /** block=false: 縦スクロール領域 / block=true: ここで始まったスワイプはノード移動にしない（横スクロール中のチップ列・入力欄・ドック編集） */
+    private class Scroller(val page: String, val coords: () -> LayoutCoordinates?, val state: ScrollableState?, val block: Boolean)
     private val scrollers = HashMap<Any, Scroller>()
-    fun register(key: Any, page: String, coords: () -> LayoutCoordinates?, state: ScrollableState) { scrollers[key] = Scroller(page, coords, state) }
+    fun register(key: Any, page: String, coords: () -> LayoutCoordinates?, state: ScrollableState?, block: Boolean = false) { scrollers[key] = Scroller(page, coords, state, block) }
     fun unregister(key: Any) { scrollers.remove(key) }
-    fun scrollerAt(p: Offset): ScrollableState? = scrollers.values.firstOrNull { sc ->
-        sc.page == current && sc.coords()?.takeIf { it.isAttached }?.boundsInRoot()?.contains(p) == true
-    }?.state
+    private fun hit(sc: Scroller, p: Offset) = (sc.page == current || sc.page == "*") &&
+        sc.coords()?.takeIf { it.isAttached }?.boundsInRoot()?.contains(p) == true
+    fun scrollerAt(p: Offset): ScrollableState? = scrollers.values.firstOrNull { !it.block && hit(it, p) }?.state
+    fun blockedAt(p: Offset): Boolean = scrollers.values.any { sc ->
+        sc.block && hit(sc, p) && (sc.state == null || sc.state.canScrollForward || sc.state.canScrollBackward)
+    }
 }
 
 /** スクロール領域を Nav に登録する Modifier（ジェスチャ開始位置で判定する） */
@@ -168,6 +180,17 @@ fun Modifier.navScroller(s: NodeState, page: String, state: ScrollableState): Mo
     val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
     DisposableEffect(page, state) {
         s.nav.register(holder, page, { holder[0] }, state)
+        onDispose { s.nav.unregister(holder) }
+    }
+    return this.onGloballyPositioned { holder[0] = it }
+}
+
+/** ここで始まったスワイプではノード移動しない領域（state があれば、それがスクロールできる時だけ） */
+@Composable
+fun Modifier.navBlocker(s: NodeState, page: String, state: ScrollableState?): Modifier {
+    val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    DisposableEffect(page, state) {
+        s.nav.register(holder, page, { holder[0] }, state, block = true)
         onDispose { s.nav.unregister(holder) }
     }
     return this.onGloballyPositioned { holder[0] = it }
@@ -188,6 +211,8 @@ fun Modifier.nodeGestures(s: NodeState): Modifier = this.pointerInput(Unit) {
         val dp = density
         val onTop = start.y < 60 * dp // 画面の上端付近（app.js: clientY < 60）
         val scroller = nav.scrollerAt(start)
+        // シート表示中・入力欄やドック編集の上では奪わない
+        val blocked = s.sheet != null || nav.blockedAt(start)
         var mode = 0 // 0 未定 / 1 パン / -1 何もしない
         var target: String? = null
         var dir = 0 to 0
@@ -201,7 +226,7 @@ fun Modifier.nodeGestures(s: NodeState): Modifier = this.pointerInput(Unit) {
                 mode = -1
                 // 斜めに振れても、大きい方の軸として扱う。指と逆方向へカメラが進む
                 val (fx, fy) = if (abs(d.x) > abs(d.y)) sign(d.x).toInt() to 0 else 0 to sign(d.y).toInt()
-                val nb = nav.neighbor(nav.current, -fx, -fy)
+                val nb = if (blocked) null else nav.neighbor(nav.current, -fx, -fy)
                 if (nb != null) {
                     var ok = true
                     if (fx == 0 && scroller != null) {
@@ -237,7 +262,7 @@ fun Modifier.nodeGestures(s: NodeState): Modifier = this.pointerInput(Unit) {
             }
             return@awaitEachGesture
         }
-        if (mode == 0 || dt > 600) return@awaitEachGesture
+        if (mode == 0 || dt > 600 || blocked) return@awaitEachGesture
         // 上端から下へ → 通知シェード（ノード移動が無い時だけ）
         if (onTop && d.y > 50 * dp && abs(d.x) < 50 * dp) { s.bridge.expandNotifications(); s.log("SHADE", "OPEN") }
     }
@@ -274,6 +299,7 @@ private fun Page(s: NodeState, id: String) {
     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 24.dp)) {
         when (id) {
             "overview" -> Overview(s)
+            "apps" -> AppsPage(s)
             else -> StubPage(s, id)
         }
     }

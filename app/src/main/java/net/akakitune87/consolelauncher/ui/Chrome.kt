@@ -49,6 +49,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -180,18 +187,65 @@ fun Footer(s: NodeState) {
 private fun Dock(s: NodeState) {
     val shape = remember { Chamfer(14f) }
     val apps = s.dock.mapNotNull { s.byKey[it] }
+    val edit = s.dockEdit
+    // 編集中: ゆらゆら（wobble ±3deg, .3s alternate）
+    val wob = if (edit) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wobble")
+        t.animateFloat(-3f, 3f, androidx.compose.animation.core.infiniteRepeatable(tween(300), androidx.compose.animation.core.RepeatMode.Reverse), label = "w")
+    } else null
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragDx by remember { mutableStateOf(0f) }
+    /** 各アイコンの x 位置（並べ替えで隣と入れ替える距離） */
+    val xs = remember { HashMap<String, Float>() }
     Row(
         Modifier.padding(top = 6.dp).fillMaxWidth()
+            .glow(N.c(.5f), 18f, edit)
             .clip(shape).background(N.d(.86f))
-            .drawBehind { drawOutlineStroke(this, shape) }
+            .drawBehind { drawOutlineStroke(this, shape, if (edit) N.ink else N.i(.3f)) }
+            .then(if (edit) Modifier.navBlocker(s, "*", null) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (apps.isEmpty()) BasicText("長押し → 「ドックに追加」", style = mono(10f, N.mint2).copy(shadow = null), modifier = Modifier.padding(vertical = 14.dp).graphicsLayer { alpha = .7f })
-        for (a in apps) {
+        for ((i, a) in apps.withIndex()) androidx.compose.runtime.key(a.key) {
+            val dragging = dragKey == a.key
             Column(
-                Modifier.width(54.dp).tap(s, onLong = { s.toast("アプリのメニューは次の段階で移植します") }) { s.launch(a) },
+                Modifier.width(54.dp)
+                    .graphicsLayer {
+                        if (dragging) { translationX = dragDx; scaleX = 1.15f; scaleY = 1.15f }
+                        else if (wob != null) rotationZ = if (i % 2 == 0) wob.value else -wob.value
+                    }
+                    .then(
+                        if (edit) Modifier.pointerInput(a.key, apps.size) {
+                            // ドラッグで並べ替え: 隣の枠の半分を越えたら入れ替える（SpaceAround なので枠幅 = 行幅 / 個数）
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                dragKey = a.key; dragDx = 0f; s.haptic()
+                                var dx = 0f
+                                drag(down.id) { ch ->
+                                    dx += ch.positionChange().x; ch.consume()
+                                    val cur = s.dock.indexOf(a.key)
+                                    val me = xs[a.key] ?: 0f
+                                    val next = s.dock.getOrNull(cur + 1)?.let { xs[it] }
+                                    val prev = s.dock.getOrNull(cur - 1)?.let { xs[it] }
+                                    if (next != null && dx > (next - me) / 2) {
+                                        val slot = next - me
+                                        s.dock = s.dock.toMutableList().apply { add(cur + 1, removeAt(cur)) }; dx -= slot; s.haptic()
+                                        xs[a.key] = next; xs[s.dock[cur]] = me
+                                    } else if (prev != null && dx < -(me - prev) / 2) {
+                                        val slot = me - prev
+                                        s.dock = s.dock.toMutableList().apply { add(cur - 1, removeAt(cur)) }; dx += slot; s.haptic()
+                                        xs[a.key] = prev; xs[s.dock[cur]] = me
+                                    }
+                                    dragDx = dx
+                                }
+                                dragKey = null; dragDx = 0f
+                                s.saveDock()
+                            }
+                        } else Modifier.tap(s, onLong = { s.appSheet(a) }) { s.launch(a) }
+                    )
+                    .onGloballyPositioned { xs[a.key] = it.positionInParent().x },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -199,14 +253,20 @@ private fun Dock(s: NodeState) {
                 BasicText(a.label, style = BaseText.copy(fontSize = androidx.compose.ui.unit.TextUnit(8.5f, androidx.compose.ui.unit.TextUnitType.Sp), color = N.mint2, shadow = null), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (edit) {
+            Box(Modifier.background(N.ink).tap(s) { s.dockEdit = false }.padding(8.dp)) {
+                BasicText("DONE", style = mono(10f, N.paper, bold = true).copy(shadow = null))
+            }
+        }
     }
 }
 
+
 /** --edge: inset 0 0 0 1px rgba(159,211,255,.3)（矩形の内側線。clip-path で斜めの角は線が切れる＝ CSS と同じ） */
 @Suppress("UNUSED_PARAMETER")
-private fun drawOutlineStroke(scope: androidx.compose.ui.graphics.drawscope.DrawScope, shape: Shape) = with(scope) {
+private fun drawOutlineStroke(scope: androidx.compose.ui.graphics.drawscope.DrawScope, shape: Shape, color: Color) = with(scope) {
     val w = 1.dp.toPx()
-    drawRect(N.i(.3f), topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), style = Stroke(w))
+    drawRect(color, topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), style = Stroke(w))
 }
 
 // ---------------------------------------------------------------- トースト

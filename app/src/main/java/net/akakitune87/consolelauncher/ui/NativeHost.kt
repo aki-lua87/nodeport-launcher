@@ -76,33 +76,46 @@ private fun NodeApp(s: NodeState, bg: NodeBackground, onFirstFrame: () -> Unit) 
             Stage(s, Modifier.weight(1f).fillMaxWidth())
             Footer(s)
         }
+        SheetHost(s)
         Toast(s, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 110.dp))
     }
 }
 
 // ---------------------------------------------------------------- 未移植ノードの仮ページ
 
-/** ページ見出し（.phead） */
+/** ページ見出し（.phead）。align: left / right / center、count は輪郭だけの大きな数字 */
 @Composable
-fun PageHead(en: String, jp: String, sub: String) {
-    Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(22.dp, 2.dp).background(N.ink))
-            BasicText(en, style = mono(9f, N.muted, spacing = .14f))
+fun PageHead(en: String, jp: String, sub: String, count: String? = null, align: String = "left") {
+    val h = when (align) { "right" -> Alignment.End; "center" -> Alignment.CenterHorizontally; else -> Alignment.Start }
+    val countStyle = { size: Float -> big(size, N.ink.copy(alpha = .85f)).copy(shadow = null,
+        drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f)) }
+    Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = h) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(22.dp, 2.dp).glow(N.c(.6f), 10f).background(N.ink))
+                BasicText(en, style = mono(9f, N.muted, spacing = .14f))
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                BasicText(jp, style = BaseText.copy(fontFamily = FJpTitle, fontWeight = FontWeight.ExtraBold, fontSize = if (align == "center") 36.sp else 40.sp, color = N.hi,
+                    letterSpacing = androidx.compose.ui.unit.TextUnit(.05f, androidx.compose.ui.unit.TextUnitType.Em),
+                    shadow = androidx.compose.ui.graphics.Shadow(N.c(.45f), Offset.Zero, 32f)),
+                    modifier = Modifier.padding(top = 2.dp).drawBehind {
+                        // h1::after: 中ほどを横切る細い光の線
+                        val y = size.height * .58f
+                        drawRect(
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                0f to Color.Transparent, .15f to N.cyan.copy(alpha = .75f), .7f to N.cyan.copy(alpha = .75f), 1f to Color.Transparent,
+                                startX = -6.dp.toPx(), endX = size.width + 12.dp.toPx()),
+                            topLeft = Offset(-6.dp.toPx(), y), size = Size(size.width + 18.dp.toPx(), 1.dp.toPx()))
+                    })
+                if (count != null && align == "center") BasicText(count, style = countStyle(22f), modifier = Modifier.padding(start = 8.dp, top = 4.dp))
+            }
+            BasicText(sub, style = mono(9f, N.muted, spacing = .08f), modifier = Modifier.padding(top = 3.dp), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        BasicText(jp, style = BaseText.copy(fontFamily = FJpTitle, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, color = N.hi,
-            letterSpacing = androidx.compose.ui.unit.TextUnit(.05f, androidx.compose.ui.unit.TextUnitType.Em),
-            shadow = androidx.compose.ui.graphics.Shadow(N.c(.45f), Offset.Zero, 32f)),
-            modifier = Modifier.padding(top = 2.dp).drawBehind {
-                // h1::after: 中ほどを横切る細い光の線
-                val y = size.height * .58f
-                drawRect(
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(
-                        0f to Color.Transparent, .15f to N.cyan.copy(alpha = .75f), .7f to N.cyan.copy(alpha = .75f), 1f to Color.Transparent,
-                        startX = -6.dp.toPx(), endX = size.width + 12.dp.toPx()),
-                    topLeft = Offset(-6.dp.toPx(), y), size = Size(size.width + 18.dp.toPx(), 1.dp.toPx()))
-            })
-        BasicText(sub, style = mono(9f, N.muted, spacing = .08f), modifier = Modifier.padding(top = 3.dp), maxLines = 1)
+        if (count != null && align != "center") {
+            BasicText(count, style = countStyle(46f), modifier = Modifier.align(if (align == "right") Alignment.BottomStart else Alignment.BottomEnd).padding(bottom = 12.dp))
+        }
     }
 }
 

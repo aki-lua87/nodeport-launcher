@@ -15,6 +15,11 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 
+/** WebView（Chrome）の localeCompare(..., 'ja') と同じ並び: 英字 → かな → 漢字（端末の ICU の ja はかなが先なので英字を先頭に） */
+private val appCollator: java.util.Comparator<Any> = android.icu.text.Collator.getInstance(android.icu.util.ULocale.JAPANESE).apply {
+    setReorderCodes(android.icu.lang.UScript.LATIN)
+}
+
 data class App(
     val pkg: String, val cls: String, val label: String, val system: Boolean,
     val category: String, val shortcut: Boolean, val installed: Long,
@@ -77,6 +82,12 @@ class NodeState(val act: HomeActivity) {
     /** 最後に触った時刻（背景の fps を 10 秒操作が無ければ半分に） */
     @Volatile var pokeAt = SystemClock.uptimeMillis()
 
+    // ---- シート・ドック編集・検索 ----
+    var sheet by mutableStateOf<SheetSpec?>(null)
+    var dockEdit by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var filter by mutableStateOf("ALL")
+
     val nav = Nav(this)
 
     // ---------------------------------------------------------------- 起動
@@ -95,7 +106,7 @@ class NodeState(val act: HomeActivity) {
         val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
             App(it.optString("pkg"), it.optString("cls"), it.optString("label"), it.optBoolean("system"),
                 it.optString("category", "APP"), it.optBoolean("shortcut"), it.optLong("installed"))
-        }.sortedWith(compareBy(java.text.Collator.getInstance(Locale.JAPANESE)) { it.label })
+        }.sortedWith(compareBy(appCollator) { it.label })
         apps = list
         byKey = list.associateBy { it.key }
 
@@ -197,6 +208,83 @@ class NodeState(val act: HomeActivity) {
         haptic("long")
         log("ESCAPE", "SAFE_MODE")
         act.goSafeMode(null)
+    }
+
+    // ---------------------------------------------------------------- シート（app.js appSheet / folderPicker / newFolder）
+    fun openSheet(spec: SheetSpec) { sheet = spec }
+    fun closeSheet() { sheet = null }
+
+    fun saveDock() = prefs.putStrList("dock", dock)
+    fun saveFolders() = prefs.putFolders(folders)
+
+    fun setDockEditMode(on: Boolean) {
+        dockEdit = on
+        if (on) { toast("ドラッグで並べ替え → DONE"); log("DOCK_EDIT", "ON") }
+    }
+
+    fun appSheet(a: App) {
+        val k = a.key
+        val inDock = k in dock
+        openSheet(SheetSpec(a.label, if (a.shortcut) "LINK · ${a.pkg}" else a.pkg, a) {
+            Act(this@NodeState, "起動", "LAUNCH") { closeSheet(); launch(a) }
+            Act(this@NodeState, if (inDock) "ドックから外す" else "ドックに追加", if (inDock) "UNDOCK" else "DOCK ${dock.size}/5") {
+                if (inDock) dock = dock.filter { it != k }
+                else if (dock.size >= 5) { toast("ドックは5個まで"); return@Act }
+                else dock = dock + k
+                saveDock(); closeSheet(); log(if (inDock) "UNDOCK" else "DOCK", a.pkg)
+            }
+            if (inDock) Act(this@NodeState, "ドックを並べ替え", "REORDER") { closeSheet(); setDockEditMode(true) }
+            val inF = if (nav.current == "folder") nav.curFolder() else null
+            if (inF != null && k in inF.apps) {
+                Act(this@NodeState, "フォルダから削除", "REMOVE") {
+                    folders = folders.map { if (it.id == inF.id) it.copy(apps = it.apps.filter { x -> x != k }) else it }
+                    saveFolders(); closeSheet(); log("STACK_OUT", inF.name); toast("フォルダから外しました")
+                }
+            }
+            if (inF == null) Act(this@NodeState, "フォルダに追加", "STACK") { folderPicker(a) }
+            if (a.shortcut) {
+                // ピン留めショートカット: 削除はピン留め解除（アプリ本体は消えない）
+                Act(this@NodeState, "ショートカットを削除", "UNPIN", red = true) {
+                    closeSheet()
+                    if (bridge.unpinShortcut(a.pkg, a.cls)) { toast("ショートカットを削除しました"); log("LINK_DEL", a.label); loadApps() }
+                    else toast("削除できませんでした")
+                }
+                return@SheetSpec
+            }
+            Act(this@NodeState, "現在地に登録", "GEO") { closeSheet(); toast("現在地への登録は WebView 版で（GEO は移植中）") }
+            Act(this@NodeState, "アプリ情報", "APP INFO") { closeSheet(); bridge.openAppInfo(a.pkg) }
+            Act(this@NodeState, "アンインストール", "UNINSTALL", red = true) { closeSheet(); bridge.uninstallApp(a.pkg) }
+        })
+    }
+
+    fun folderPicker(a: App) {
+        val k = a.key
+        openSheet(SheetSpec("フォルダを選択", a.label, a) {
+            for (f in folders) {
+                val has = k in f.apps
+                Act(this@NodeState, (if (has) "✓ " else "") + f.name, if (has) "REMOVE" else "${f.apps.size} APPS") {
+                    folders = folders.map { if (it.id == f.id) it.copy(apps = if (has) it.apps.filter { x -> x != k } else it.apps + k) else it }
+                    saveFolders(); closeSheet(); log(if (has) "STACK_OUT" else "STACK_IN", f.name)
+                }
+            }
+            Act(this@NodeState, "＋ 新しいフォルダ", "NEW") {
+                newFolder { f -> folders = folders.map { if (it.id == f.id) it.copy(apps = it.apps + k) else it }; saveFolders() }
+            }
+        })
+    }
+
+    fun newFolder(after: ((Prefs.Folder) -> Unit)? = null) {
+        openSheet(SheetSpec("新しいフォルダ", "NEW STACK") {
+            var name by androidx.compose.runtime.remember { mutableStateOf("") }
+            val create: () -> Unit = {
+                val n = name.trim().ifEmpty { "STACK ${folders.size + 1}" }
+                val f = Prefs.Folder("f" + java.lang.Long.toString(System.currentTimeMillis(), 36), n, emptyList())
+                folders = folders + f; saveFolders(); closeSheet(); log("STACK_NEW", n)
+                after?.invoke(f)
+            }
+            SheetInput(name, { name = it }, "フォルダ名", 24, onDone = create)
+            Act(this@NodeState, "作成", "CREATE") { create() }
+        })
     }
 
     // ---- アイコン（Bitmap のキャッシュ） ----
