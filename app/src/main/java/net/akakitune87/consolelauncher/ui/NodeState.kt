@@ -287,6 +287,40 @@ class NodeState(val act: HomeActivity) {
         })
     }
 
+    /** フォルダ長押し: 名前変更・並べ替え・削除（app.js folderSheet） */
+    fun folderSheet(f0: Prefs.Folder) {
+        val f = folders.firstOrNull { it.id == f0.id } ?: return
+        openSheet(SheetSpec(f.name, "STACK · ${f.apps.size} APPS") {
+            Act(this@NodeState, "名前を変更", "RENAME") {
+                openSheet(SheetSpec("名前を変更", f.name) {
+                    var name by androidx.compose.runtime.remember { mutableStateOf(f.name) }
+                    val save: () -> Unit = {
+                        val n = name.trim().ifEmpty { f.name }
+                        folders = folders.map { if (it.id == f.id) it.copy(name = n) else it }
+                        saveFolders(); closeSheet()
+                    }
+                    SheetInput(name, { name = it }, "", 24, onDone = save)
+                    Act(this@NodeState, "保存", "SAVE") { save() }
+                })
+            }
+            if (folders.size > 1) Act(this@NodeState, "フォルダの順番を並べ替え", "REORDER STACKS") { foldersOrder() }
+            Act(this@NodeState, "フォルダを削除（アプリは消えません）", "DELETE", red = true) {
+                folders = folders.filter { it.id != f.id }; saveFolders(); closeSheet(); log("STACK_DEL", f.name)
+                if (nav.folderId == f.id) {
+                    nav.folderId = null
+                    if (nav.current == "folder") nav.go("folders")
+                }
+            }
+        })
+    }
+
+    fun foldersOrder() {
+        reorderSheet("フォルダの並べ替え", "DRAG ≡ TO REORDER", folders.map { it.id to "${it.name}（${it.apps.size}）" }) { keys ->
+            val by = folders.associateBy { it.id }
+            folders = keys.mapNotNull { by[it] }; saveFolders(); log("STACK_SORT")
+        }
+    }
+
     // ---- アイコン（Bitmap のキャッシュ） ----
     private val icons = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount

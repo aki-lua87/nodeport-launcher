@@ -300,6 +300,8 @@ private fun Page(s: NodeState, id: String) {
         when (id) {
             "overview" -> Overview(s)
             "apps" -> AppsPage(s)
+            "folders" -> FoldersPage(s)
+            "folder" -> FolderPage(s)
             else -> StubPage(s, id)
         }
     }
