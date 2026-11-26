@@ -1,4 +1,4 @@
-# Console Launcher
+# NodeportLauncher
 
 SF コンソール風の Android ホームランチャー（自分用の試作）。
 画面は `app/src/main/assets/www/` の HTML/CSS/JS（WebGL 背景）で描き、Kotlin 側はデータ取得・アプリ起動・脱出経路を担当します。
@@ -37,8 +37,8 @@ python -m http.server 8765 --directory app/src/main/assets/www
 $env:JAVA_HOME="G:\AndroidDev\Android Studio\jbr"; .\gradlew.bat installDebug
 ```
 
-3. まずはアプリ一覧の「Console」から普通のアプリとして起動して動作確認
-4. 問題なければ、ホームボタン → 「Console」を選択（または 設定 → アプリ → デフォルトのアプリ → ホームアプリ）
+3. まずはアプリ一覧の「NodeportLauncher」から普通のアプリとして起動して動作確認
+4. 問題なければ、ホームボタン → 「NodeportLauncher」を選択（または 設定 → アプリ → デフォルトのアプリ → ホームアプリ）
 
 WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端末上の UI を DevTools で調べられます。
 
@@ -50,7 +50,7 @@ WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端
 | 設定画面 05 → ESCAPE | 通常時 |
 | 画面左下の小さな **SAFE** タブを長押し | UI が固まっていても有効（ネイティブ View） |
 | 自動でセーフモードへ | UI が 12 秒以内に起動しない / 読み込み失敗 / 描画プロセスが落ちた時 |
-| 他のランチャーのアプリ一覧の「Console SAFE」 | Console 以外から |
+| 他のランチャーのアプリ一覧の「Nodeport SAFE」 | このランチャー以外から |
 | `adb shell am start -n net.akakitune87.consolelauncher/.SafeModeActivity` | PC から |
 | `adb uninstall net.akakitune87.consolelauncher` | 最終手段 |
 
@@ -89,7 +89,7 @@ WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端
 - 概要の下半分に、届いた通知を新しい順に最新 20 件まで表示（それ以上は古いものから消える。再生中などの常駐通知は出さない）
 - 一覧はランチャー側の履歴なので、開いたり通知シェードで消したりしても残る（シェードから消えたものは薄く表示）
 - タップ → 通知を開く / 長押し → 一覧から消す（シェードに残っていればそれも消す）/ CLEAR → 全部消す
-- 初回は「通知へのアクセス」で Dashboard を ON にする（一覧または左下の枠をタップすると設定が開く）
+- 初回は「通知へのアクセス」で NodeportLauncher を ON にする（一覧または左下の枠をタップすると設定が開く）
 - 内容は端末内で読むだけで、外部には送らない
 
 ## ピン留めショートカット（ブラウザの「ホーム画面に追加」など）
@@ -98,7 +98,7 @@ WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端
 - 普通のアプリと同じく、ドック・フォルダに入れられる
 - 長押し →「ショートカットを削除」でピン留めを外す（元のアプリは消えない）
 - Chrome で「インストール」した PWA は普通のアプリとして一覧に出る
-- 読み取れるのは Dashboard が既定のホームアプリになっている時だけ（Android の制限）
+- 読み取れるのは NodeportLauncher が既定のホームアプリになっている時だけ（Android の制限）
 
 ## 操作
 

@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ConsoleLauncher"
+rootProject.name = "NodeportLauncher"
 include(":app")

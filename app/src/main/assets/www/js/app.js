@@ -1,4 +1,4 @@
-/* Console Launcher — UI 本体（素の JS、ビルド不要）
+/* NodeportLauncher — UI 本体（素の JS、ビルド不要）
  *
  * 画面は「電脳空間マップ」上のノードとして配置されている。
  *
@@ -575,7 +575,7 @@
     page.querySelector('#nfCnt').textContent = access && list.length ? String(list.length) : '';
     page.querySelector('#nfClear').hidden = !access || !list.length;
     if (!access) {
-      box.innerHTML = '<button class="nf-allow" id="nfAllow"><b>通知へのアクセスを許可</b><small>設定 →「Dashboard」を ON（内容は端末内で読むだけ）</small></button>';
+      box.innerHTML = '<button class="nf-allow" id="nfAllow"><b>通知へのアクセスを許可</b><small>設定 →「NodeportLauncher」を ON（内容は端末内で読むだけ）</small></button>';
       $('#nfAllow', box).onclick = () => { haptic(); Bridge.openNotificationAccess(); };
       return;
     }
