@@ -145,8 +145,8 @@ private fun Bubble(s: NodeState, f: Prefs.Folder, i: Int) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             BasicText(pad2(i + 1), style = big(12f, N.muted))
-            BasicText(f.name, style = cond(16f, N.hi, spacing = .06f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(.76f), )
+            BasicText(f.name, style = cond(16f, N.hi, spacing = .06f).copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(.76f))
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { apps.take(4).forEach { AppIcon(s, it, 20f, radius = 6f) } }
             BasicText("${apps.size} APPS", style = mono(8.5f, N.muted))
         }
@@ -206,8 +206,7 @@ fun FolderPage(s: NodeState) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            BasicText(f.name, style = cond(15f, N.hi), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(.88f).padding(horizontal = 2.dp),
-                                )
+                            BasicText(f.name, style = cond(15f, N.hi).copy(textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(.88f))
                             BasicText("${apps.size} APPS", style = mono(8f, N.muted))
                         }
                     }
