@@ -1,7 +1,6 @@
 package net.akakitune87.consolelauncher
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -30,35 +29,52 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import net.akakitune87.consolelauncher.ui.NativeHost
 import org.json.JSONObject
 
 /**
- * ホームランチャー本体。画面はすべて WebView 内の HTML/JS で描き、
- * ネイティブ側はデータ取得・アプリ起動・脱出経路だけを担当する。
+ * ホームランチャー本体。UI は 2 種類あり、設定値 uiMode で載せ替える。
+ *  - "web"    : WebView 内の HTML/JS（assets/www）
+ *  - "native" : Jetpack Compose + AGSL（ui/ パッケージ）
+ * データ取得・アプリ起動・脱出経路（SAFE タブ・ウォッチドッグ・セーフモード）はどちらの UI でも共通。
  */
-class HomeActivity : Activity() {
+class HomeActivity : ComponentActivity() {
 
     companion object {
         const val TAG = "ConsoleLauncher"
         const val EXTRA_RELOAD = "reload"
+        /** "web" / "native" を渡すとその UI に切り替えて起動（SafeMode・adb から） */
+        const val EXTRA_UI = "ui"
         const val EXTRA_SHARE_TEXT = "share_text"
         const val EXTRA_SHARE_SUBJECT = "share_subject"
         /** UI がこの時間内に ready() を呼ばなければセーフモードへ */
         private const val WATCHDOG_MS = 12_000L
         const val ORIGIN = "https://appassets.androidplatform.net"
         const val START_URL = "$ORIGIN/www/index.html"
+
+        const val PREF_UI = "uiMode"
+        /** ネイティブ UI の起動中フラグ（起動し切る前に落ちたら次回 WebView に戻す） */
+        const val PREF_NATIVE_BOOTING = "nativeBooting"
+        /** ネイティブ UI が落ちた時の理由（次回起動時に WebView に戻してセーフモードで表示） */
+        const val PREF_NATIVE_CRASH = "nativeCrash"
     }
 
     private lateinit var root: FrameLayout
     private var web: WebView? = null
-    private lateinit var bridge: LauncherBridge
+    private var native: NativeHost? = null
+    var uiMode = "web"
+        private set
+    lateinit var bridge: LauncherBridge
+        private set
     lateinit var geo: GeoLocator
     /** UI 起動前に届いた共有 URL */
     private var pendingShare: JSONObject? = null
     private val main = Handler(Looper.getMainLooper())
     private var uiReady = false
     private var insetsJson = JSONObject()
+    val prefs by lazy { getSharedPreferences("console", MODE_PRIVATE)!! }
 
     private val watchdog = Runnable {
         if (!uiReady) goSafeMode("UI が ${WATCHDOG_MS / 1000} 秒以内に起動しませんでした")
@@ -90,10 +106,27 @@ class HomeActivity : Activity() {
         bridge = LauncherBridge(this)
         NotifService.home = java.lang.ref.WeakReference(this)
         geo = GeoLocator(this)
-        createWebView()
+
+        // UI の選択。前回ネイティブ UI が落ちていたら WebView に戻し、セーフモードで理由を出す
+        intent?.getStringExtra(EXTRA_UI)?.let {
+            prefs.edit().putString(PREF_UI, it).remove(PREF_NATIVE_CRASH).putBoolean(PREF_NATIVE_BOOTING, false).commit()
+            intent.removeExtra(EXTRA_UI)
+        }
+        uiMode = if (prefs.getString(PREF_UI, "web") == "native") "native" else "web"
+        var crashReason: String? = null
+        if (uiMode == "native") {
+            val crash = prefs.getString(PREF_NATIVE_CRASH, null)
+            if (crash != null || prefs.getBoolean(PREF_NATIVE_BOOTING, false)) {
+                crashReason = "ネイティブ UI が異常終了したため WebView UI に戻しました\n" + (crash ?: "（起動中に終了）")
+                uiMode = "web"
+            }
+        }
+        prefs.edit().putString(PREF_UI, uiMode).remove(PREF_NATIVE_CRASH).putBoolean(PREF_NATIVE_BOOTING, false).commit()
+        installCrashGuard()
+
+        createUi()
         addSafeTab()
-        // 前回のテーマで下地色を先に合わせ、起動時のチラつきを防ぐ
-        applyTheme(getSharedPreferences("console", MODE_PRIVATE).getString("nativeTheme", "node") ?: "node")
+        applyTheme(currentTheme())
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val d = resources.displayMetrics.density
@@ -120,17 +153,82 @@ class HomeActivity : Activity() {
 
         handleShare(intent)
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT
-            ) { emit("back", JSONObject()) }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = emit("back", JSONObject())
+        })
+
+        if (crashReason != null) goSafeMode(crashReason)
+    }
+
+    /** 前回のテーマで下地色を先に合わせ、起動時のチラつきを防ぐ（ネイティブ UI は NODE 固定） */
+    private fun currentTheme() = if (uiMode == "native") "node" else prefs.getString("nativeTheme", "node") ?: "node"
+
+    /**
+     * ネイティブ UI 実行中の未捕捉例外を記録してから既定の処理（プロセス終了）へ渡す。
+     * 次回起動時に記録を見て WebView UI に戻す。
+     */
+    private fun installCrashGuard() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        if (prev is CrashGuard) return
+        Thread.setDefaultUncaughtExceptionHandler(CrashGuard(applicationContext, prev))
+    }
+
+    private class CrashGuard(val ctx: Context, val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            runCatching {
+                val p = ctx.getSharedPreferences("console", MODE_PRIVATE)
+                if (p.getString(PREF_UI, "web") == "native") {
+                    p.edit().putString(PREF_NATIVE_CRASH, "${e.javaClass.simpleName}: ${e.message}".take(300)).commit()
+                }
+            }
+            prev?.uncaughtException(t, e)
         }
+    }
+
+    /** 現在の uiMode の UI を作る（既存の UI は破棄） */
+    private fun createUi() {
+        if (uiMode == "native") createNative() else createWebView()
+    }
+
+    private fun destroyUi() {
+        web?.let { root.removeView(it); it.destroy() }
+        web = null
+        native?.let { root.removeView(it.view); it.dispose() }
+        native = null
+    }
+
+    /** UI を切り替える（WebView 版の設定・ネイティブ版の設定から） */
+    fun setUiMode(mode: String) = main.post {
+        val m = if (mode == "native") "native" else "web"
+        prefs.edit().putString(PREF_UI, m).putBoolean(PREF_NATIVE_BOOTING, false).commit()
+        if (m == uiMode && (web != null || native != null)) return@post
+        uiMode = m
+        createUi()
+        applyTheme(currentTheme())
+    }
+
+    private fun createNative() {
+        uiReady = false
+        destroyUi()
+        prefs.edit().putBoolean(PREF_NATIVE_BOOTING, true).commit()
+        val host = NativeHost(this)
+        root.addView(host.view, 0, FrameLayout.LayoutParams(-1, -1))
+        native = host
+        main.removeCallbacks(watchdog)
+        main.postDelayed(watchdog, WATCHDOG_MS)
+    }
+
+    /** NativeHost が最初のフレームを描いた後に呼ぶ */
+    fun onNativeFirstFrame() {
+        onUiReady()
+        // 起動直後の数秒を越えたら「起動中」フラグを外す（以降の異常終了は CrashGuard が記録）
+        main.postDelayed({ if (native != null) prefs.edit().putBoolean(PREF_NATIVE_BOOTING, false).apply() }, 3000)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private fun createWebView() {
         uiReady = false
-        web?.let { root.removeView(it); it.destroy() }
+        destroyUi()
 
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         WebView.setWebContentsDebuggingEnabled(debuggable) // chrome://inspect でデバッグ可
@@ -199,7 +297,7 @@ class HomeActivity : Activity() {
 
     /**
      * 画面左下の小さな「SAFE」タブ（ネイティブ View）。
-     * WebView が固まっていても反応するよう WebView の上に重ねている。長押しでセーフモード。
+     * UI が固まっていても反応するよう UI の上に重ねている。長押しでセーフモード。
      */
     private fun addSafeTab() {
         val tab = TextView(this).apply {
@@ -237,7 +335,7 @@ class HomeActivity : Activity() {
         pendingShare?.let { emit("share", it); pendingShare = null }
     }
 
-    /** ShareActivity から渡された URL を JS へ（UI 未起動なら起動後に送る） */
+    /** ShareActivity から渡された URL を UI へ（UI 未起動なら起動後に送る） */
     private fun handleShare(intent: Intent?) {
         val text = intent?.getStringExtra(EXTRA_SHARE_TEXT) ?: return
         val data = JSONObject().put("text", text).put("subject", intent.getStringExtra(EXTRA_SHARE_SUBJECT).orEmpty())
@@ -245,7 +343,9 @@ class HomeActivity : Activity() {
         if (uiReady) emit("share", data) else pendingShare = data
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == GeoLocator.REQ_LOCATION) {
             geo.onPermissionResult(grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
@@ -261,7 +361,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    fun reloadUi() = main.post { createWebView() }
+    fun reloadUi() = main.post { createUi() }
 
     fun applyTheme(theme: String) = main.post {
         val dark = theme != "mint"
@@ -276,7 +376,8 @@ class HomeActivity : Activity() {
         val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
-        getSharedPreferences("console", MODE_PRIVATE).edit().putString("nativeTheme", theme).apply()
+        // ネイティブ UI は NODE 固定なので、WebView 版のテーマ記録は WebView 表示中だけ更新
+        if (uiMode == "web") prefs.edit().putString("nativeTheme", theme).apply()
     }
 
     fun haptic(kind: String) = main.post {
@@ -286,11 +387,12 @@ class HomeActivity : Activity() {
             "reject" -> HapticFeedbackConstants.REJECT
             else -> HapticFeedbackConstants.CLOCK_TICK
         }
-        (web ?: root).performHapticFeedback(c)
+        (web ?: native?.view ?: root).performHapticFeedback(c)
     }
 
-    /** ネイティブ → JS へのイベント通知 */
+    /** ネイティブ → UI へのイベント通知（WebView なら JS へ、ネイティブ UI なら NativeHost へ） */
     fun emit(type: String, data: JSONObject) {
+        native?.let { n -> main.post { n.onEvent(type, data) }; return }
         val w = web ?: return
         val js = "window.NativeEvents&&NativeEvents.emit(${JSONObject.quote(type)},$data)"
         main.post { w.evaluateJavascript(js, null) }
@@ -298,8 +400,18 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_RELOAD, false) || web == null) {
-            createWebView()
+        val ui = intent.getStringExtra(EXTRA_UI)
+        if (ui != null) {
+            intent.removeExtra(EXTRA_UI)
+            uiMode = if (ui == "native") "native" else "web"
+            prefs.edit().putString(PREF_UI, uiMode).remove(PREF_NATIVE_CRASH).putBoolean(PREF_NATIVE_BOOTING, false).commit()
+            createUi()
+            applyTheme(currentTheme())
+            handleShare(intent)
+            return
+        }
+        if (intent.getBooleanExtra(EXTRA_RELOAD, false) || (web == null && native == null)) {
+            createUi()
             handleShare(intent)
             return
         }
@@ -310,14 +422,9 @@ class HomeActivity : Activity() {
         }
     }
 
-    @Deprecated("API 32 以下用")
-    override fun onBackPressed() {
-        emit("back", JSONObject())
-    }
-
     override fun onResume() {
         super.onResume()
-        if (web == null) createWebView()
+        if (web == null && native == null) createUi()
         web?.onResume()
         emit("visibility", JSONObject().put("visible", true))
     }
@@ -342,7 +449,7 @@ class HomeActivity : Activity() {
     override fun onDestroy() {
         main.removeCallbacks(watchdog)
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
-        web?.destroy()
+        destroyUi()
         bridge.shutdown()
         super.onDestroy()
     }

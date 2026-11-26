@@ -1,0 +1,327 @@
+package net.akakitune87.consolelauncher.ui
+
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sign
+
+/** 遷移のイージング（app.js: cubic-bezier(.22,.8,.24,1)） */
+private val EaseGo = CubicBezierEasing(.22f, .8f, .24f, 1f)
+/** 引き戻し（.page.snap: cubic-bezier(.2,.9,.2,1) .28s） */
+private val EaseSnap = CubicBezierEasing(.2f, .9f, .2f, 1f)
+
+/**
+ * ノード間の移動。
+ * 遷移中は旧ページと新ページを「隣り合ったパネル」として同時に描き、ドラッグ位置から連続して流す（拡大・フェードなし）。
+ */
+class Nav(private val s: NodeState) {
+    var current by mutableStateOf("overview"); private set
+    var folderId by mutableStateOf<String?>(null)
+
+    // 遷移中: from → current。progress 0→1、fromPx はドラッグしていた位置
+    var from by mutableStateOf<String?>(null); private set
+    private var dirX = 0; private var dirY = 0
+    private var fromPx = Offset.Zero
+    val progress = Animatable(1f)
+    private var job: Job? = null
+
+    // ドラッグ中
+    var drag by mutableStateOf(Offset.Zero)
+    var dragTarget by mutableStateOf<String?>(null)
+    var dragDir by mutableStateOf(0 to 0)
+    /** 隣接リンクの強調（ドラッグ中の行き先） */
+    var hot by mutableStateOf<Pair<Int, Int>?>(null)
+
+    /** ページ間隔（W/H = ステージ + 28px） */
+    var pitchX = 1f; var pitchY = 1f
+    var scope: CoroutineScope? = null
+
+    /** 背景カメラの目標（BgRenderer が描画スレッドから読む） */
+    @Volatile var cam = floatArrayOf(0f, 0f)
+    @Volatile var scene = floatArrayOf(0f, 0f, 0f, 0f)
+
+    fun neighbor(id: String, sx: Int, sy: Int): String? {
+        if (abs(sx) + abs(sy) != 1) return null
+        val n = NODES[id] ?: return null
+        val nb = NODES.values.firstOrNull { it.x == n.x + sx && it.y == n.y + sy } ?: return null
+        if (nb.id == "folder" && s.folders.isEmpty()) return null
+        return nb.id
+    }
+
+    fun curFolder() = s.folders.firstOrNull { it.id == folderId }
+
+    fun pathOf(id: String): String =
+        if (id == "folder") "stack/" + slug(curFolder()?.name ?: "null") else NODES[id]?.path ?: ""
+
+    private fun slug(v: String) = v.lowercase().replace(Regex("\\s+"), "-").replace(Regex("[^\\w\\-\\u3040-\\u30FF\\u4E00-\\u9FFF]"), "")
+
+    /** 画面を移動。fromPx: 指で引っ張っていた位置（そこから連続して流れる） */
+    fun go(id: String, fromPx: Offset = Offset.Zero) {
+        val to = NODES[id] ?: return
+        if (id == "folder") {
+            if (curFolder() == null) folderId = s.folders.firstOrNull()?.id
+            if (folderId == null) return
+        }
+        val cur = NODES[current]!!
+        if (id == current) { drag = Offset.Zero; dragTarget = null; return }
+        val dx = sign((to.x - cur.x).toFloat()).toInt()
+        val dy = sign((to.y - cur.y).toFloat()).toInt()
+        // 遷移中にさらに移動した時は、現在ページの今の位置から続ける
+        val startPx = if (from != null) offsetOf(current) else fromPx
+        job?.cancel()
+        this.fromPx = startPx
+        dirX = dx; dirY = dy
+        from = current
+        current = id
+        drag = Offset.Zero; dragTarget = null; hot = null
+        cam = floatArrayOf(to.x.toFloat(), to.y.toFloat())
+        scene = to.scene.copyOf()
+        s.pokeAt = SystemClock.uptimeMillis()
+        s.haptic()
+        s.log("ROUTE", "/" + pathOf(id))
+        val dist = hypot(startPx.x, startPx.y) / s.act.resources.displayMetrics.density
+        val dur = (380 - min(140f, dist * .6f)).roundToInt()
+        job = scope?.launch {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(dur, easing = EaseGo))
+            from = null
+        } ?: run { from = null; null }
+    }
+
+    fun back() {
+        val p = NODES[current]?.parent ?: return
+        go(p)
+    }
+
+    fun home() { if (current != "overview") go("overview") }
+
+    /** ページ id の現在の表示位置（px） */
+    fun offsetOf(id: String): Offset {
+        val f = from
+        if (f != null) {
+            val p = EaseGo.transform(progress.value.coerceIn(0f, 1f))
+            val end = Offset(-dirX * pitchX, -dirY * pitchY)
+            val old = fromPx + (end - fromPx) * p
+            if (id == f) return old
+            if (id == current) return old + Offset(dirX * pitchX, dirY * pitchY)
+        } else {
+            if (id == current) return drag
+            if (id == dragTarget) return drag + Offset(dragDir.first * pitchX, dragDir.second * pitchY)
+        }
+        return Offset(10f * pitchX, 0f)
+    }
+
+    // ---- スクロール領域（縦スワイプはスクロールが端にある時だけノード移動） ----
+    private class Scroller(val page: String, val coords: () -> LayoutCoordinates?, val state: ScrollableState)
+    private val scrollers = HashMap<Any, Scroller>()
+    fun register(key: Any, page: String, coords: () -> LayoutCoordinates?, state: ScrollableState) { scrollers[key] = Scroller(page, coords, state) }
+    fun unregister(key: Any) { scrollers.remove(key) }
+    fun scrollerAt(p: Offset): ScrollableState? = scrollers.values.firstOrNull { sc ->
+        sc.page == current && sc.coords()?.takeIf { it.isAttached }?.boundsInRoot()?.contains(p) == true
+    }?.state
+}
+
+/** スクロール領域を Nav に登録する Modifier（ジェスチャ開始位置で判定する） */
+@Composable
+fun Modifier.navScroller(s: NodeState, page: String, state: ScrollableState): Modifier {
+    val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    DisposableEffect(page, state) {
+        s.nav.register(holder, page, { holder[0] }, state)
+        onDispose { s.nav.unregister(holder) }
+    }
+    return this.onGloballyPositioned { holder[0] = it }
+}
+
+/**
+ * 画面全体のスワイプ判定（app.js bindGestures と同じ規則）。
+ * 子より先（Initial パス）に見て、ノード移動と決めたらそれ以降のイベントを消費する。
+ */
+fun Modifier.nodeGestures(s: NodeState): Modifier = this.pointerInput(Unit) {
+    val nav = s.nav
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        s.pokeAt = SystemClock.uptimeMillis()
+        if (nav.from != null) return@awaitEachGesture // 遷移中は触らせない
+        val start = down.position
+        val t0 = down.uptimeMillis
+        val dp = density
+        val onTop = start.y < 60 * dp // 画面の上端付近（app.js: clientY < 60）
+        val scroller = nav.scrollerAt(start)
+        var mode = 0 // 0 未定 / 1 パン / -1 何もしない
+        var target: String? = null
+        var dir = 0 to 0
+        var last = start
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+            last = ch.position
+            val d = ch.position - start
+            if (mode == 0 && d.getDistance() > viewConfiguration.touchSlop) {
+                mode = -1
+                // 斜めに振れても、大きい方の軸として扱う。指と逆方向へカメラが進む
+                val (fx, fy) = if (abs(d.x) > abs(d.y)) sign(d.x).toInt() to 0 else 0 to sign(d.y).toInt()
+                val nb = nav.neighbor(nav.current, -fx, -fy)
+                if (nb != null) {
+                    var ok = true
+                    if (fx == 0 && scroller != null) {
+                        ok = if (fy > 0) !scroller.canScrollBackward else !scroller.canScrollForward
+                    }
+                    if (ok) {
+                        mode = 1; target = nb; dir = -fx to -fy
+                        nav.dragTarget = nb; nav.dragDir = dir; nav.hot = dir
+                    }
+                }
+            }
+            if (mode == 1) {
+                ch.consume()
+                // 進む方向の軸だけ指について動く
+                nav.drag = if (dir.first == 0) Offset(0f, d.y * .85f) else Offset(d.x * .85f, 0f)
+            }
+            if (!ch.pressed) break
+        }
+        val d = last - start
+        val dt = SystemClock.uptimeMillis() - t0
+        if (mode == 1) {
+            nav.hot = null
+            val dist = d.getDistance() / dp
+            val fling = dist > 30 && dist / maxOf(dt, 1) > .5f
+            if (dist > 90 || fling) {
+                nav.go(target!!, nav.drag)
+            } else {
+                val from = nav.drag
+                nav.scope?.launch {
+                    animate(0f, 1f, animationSpec = tween(280, easing = EaseSnap)) { v, _ -> nav.drag = from * (1 - v) }
+                    nav.drag = Offset.Zero; nav.dragTarget = null
+                }
+            }
+            return@awaitEachGesture
+        }
+        if (mode == 0 || dt > 600) return@awaitEachGesture
+        // 上端から下へ → 通知シェード（ノード移動が無い時だけ）
+        if (onTop && d.y > 50 * dp && abs(d.x) < 50 * dp) { s.bridge.expandNotifications(); s.log("SHADE", "OPEN") }
+    }
+}
+
+/** ノードのページを並べて描くステージ */
+@Composable
+fun Stage(s: NodeState, modifier: Modifier = Modifier) {
+    val nav = s.nav
+    nav.scope = rememberCoroutineScope()
+    val gap = with(LocalDensity.current) { 28.dp.toPx() }
+    BoxWithConstraints(modifier.clipToBounds()) {
+        nav.pitchX = constraints.maxWidth + gap
+        nav.pitchY = constraints.maxHeight + gap
+        val ids = linkedSetOf<String>()
+        nav.from?.let { ids += it }
+        ids += nav.current
+        nav.dragTarget?.let { ids += it }
+        for (id in ids) key(id) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val o = nav.offsetOf(id)
+                    translationX = o.x; translationY = o.y
+                }
+            ) { Page(s, id) }
+        }
+        Links(s)
+    }
+}
+
+@Composable
+private fun Page(s: NodeState, id: String) {
+    // .page: padding 24px 16px
+    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 24.dp)) {
+        when (id) {
+            "overview" -> Overview(s)
+            else -> StubPage(s, id)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 隣接ノードへのリンク
+
+@Composable
+private fun Links(s: NodeState) {
+    val nav = s.nav
+    Box(Modifier.fillMaxSize()) {
+        for ((dx, dy) in listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0)) {
+            val nb = nav.neighbor(nav.current, dx, dy) ?: continue
+            val n = NODES[nb]!!
+            val label = if (nb == "folder") (nav.curFolder()?.name ?: s.folders.firstOrNull()?.name ?: "") else n.en
+            val isHot = nav.hot == (dx to dy)
+            val align = when {
+                dy < 0 -> Alignment.TopCenter
+                dy > 0 -> Alignment.BottomCenter
+                dx < 0 -> Alignment.CenterStart
+                else -> Alignment.CenterEnd
+            }
+            val vertical = dx != 0
+            Box(
+                Modifier.align(align)
+                    .padding(top = if (dy < 0) 2.dp else 0.dp, bottom = if (dy > 0) 2.dp else 0.dp)
+                    .then(if (vertical) Modifier.verticalText(if (dx < 0) -90f else 90f) else Modifier)
+                    .graphicsLayer {
+                        val sc = if (isHot) (if (vertical) 1.12f else 1.15f) else 1f
+                        scaleX = sc; scaleY = sc
+                        alpha = if (isHot) 1f else .7f
+                    }
+                    .tap(s, onTap = { s.nav.go(nb) })
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    BasicText(label, style = cond(10f, if (isHot) N.hi else N.ink, spacing = .22f).copy(
+                        shadow = androidx.compose.ui.graphics.Shadow(N.c(.55f), Offset.Zero, 16f), textAlign = TextAlign.Center))
+                    if (!vertical) BasicText(n.jp, style = BaseText.copy(fontSize = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp), color = N.muted, letterSpacing = androidx.compose.ui.unit.TextUnit(.1f, androidx.compose.ui.unit.TextUnitType.Em)))
+                }
+            }
+        }
+    }
+}
+
+/** 縦書き風: 回転して縦横の寸法を入れ替える（左は下から上、右は上から下） */
+fun Modifier.verticalText(deg: Float) = this
+    .layout { m, c ->
+        val p = m.measure(Constraints(maxWidth = c.maxHeight.coerceAtMost(Constraints.Infinity), maxHeight = c.maxWidth))
+        layout(p.height, p.width) { p.place((p.height - p.width) / 2, (p.width - p.height) / 2) }
+    }
+    .graphicsLayer { rotationZ = deg }

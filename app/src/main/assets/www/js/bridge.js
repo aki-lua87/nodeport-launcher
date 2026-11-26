@@ -113,6 +113,8 @@
     openSafeMode() { IS_NATIVE ? NB.openSafeMode() : mockToast('SAFE MODE (native screen)'); },
     openHomeSettings() { IS_NATIVE ? NB.openHomeSettings() : mockToast('home app settings'); },
     reload() { IS_NATIVE ? NB.reload() : location.reload(); },
+    /** UI 切替（ネイティブ版 Compose UI へ） */
+    setUiMode(mode) { IS_NATIVE && NB.setUiMode ? NB.setUiMode(mode) : mockToast(`ui:${mode}`); },
 
     ready() { IS_NATIVE && NB.ready(); },
     // 時計 → OnePlus 時計（無ければ他の時計 → アラーム画面）、日付 → Google カレンダー

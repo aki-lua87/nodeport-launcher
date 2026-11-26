@@ -210,6 +210,10 @@ class LauncherBridge(private val act: HomeActivity) {
     @JavascriptInterface
     fun reload() { act.reloadUi() }
 
+    /** UI の切り替え: "web"（この WebView 版）/ "native"（Compose 版） */
+    @JavascriptInterface
+    fun setUiMode(mode: String) { act.setUiMode(mode) }
+
     /** UI の起動完了通知（ウォッチドッグ解除） */
     @JavascriptInterface
     fun ready() = act.runOnUiThread { act.onUiReady() }
@@ -450,6 +454,15 @@ class LauncherBridge(private val act: HomeActivity) {
     private fun icon(pkg: String, cls: String): ByteArray? {
         val key = "$pkg/$cls"
         iconCache[key]?.let { return it }
+        val bmp = iconBitmap(pkg, cls, 144) ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bmp.recycle()
+        return out.toByteArray().also { iconCache[key] = it }
+    }
+
+    /** アプリ / ピン留めショートカットのアイコンを Bitmap で（ネイティブ UI 用。キャッシュは呼び出し側） */
+    fun iconBitmap(pkg: String, cls: String, size: Int): Bitmap? {
         val d = if (cls.startsWith(SC_PREFIX)) {
             val si = shortcutOf(pkg, cls) ?: return null
             la.getShortcutIconDrawable(si, act.resources.displayMetrics.densityDpi)
@@ -459,14 +472,10 @@ class LauncherBridge(private val act: HomeActivity) {
         } catch (_: Exception) {
             try { pm.getApplicationIcon(pkg) } catch (_: Exception) { return null }
         }
-        val size = 144
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         d.setBounds(0, 0, size, size)
         d.draw(Canvas(bmp))
-        val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        bmp.recycle()
-        return out.toByteArray().also { iconCache[key] = it }
+        return bmp
     }
 
     fun invalidateIcons() = iconCache.clear()

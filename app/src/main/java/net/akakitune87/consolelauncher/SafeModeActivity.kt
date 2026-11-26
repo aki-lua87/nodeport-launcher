@@ -78,8 +78,13 @@ class SafeModeActivity : Activity() {
             })
         }
 
+        col.addView(header("UI を選んで戻る"))
+        val cur = getSharedPreferences("console", MODE_PRIVATE).getString(HomeActivity.PREF_UI, "web")
+        col.addView(button((if (cur == "web") "● " else "") + "WebView UI で起動（従来版）") { relaunch("web") })
+        col.addView(button((if (cur == "native") "● " else "") + "ネイティブ UI で起動（Compose 版・試験中）") { relaunch("native") })
+
         col.addView(header("その他"))
-        col.addView(button("Console を再読み込みして戻る") {
+        col.addView(button("今の UI を再読み込みして戻る") {
             startActivity(Intent(this, HomeActivity::class.java).apply {
                 putExtra(HomeActivity.EXTRA_RELOAD, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -106,6 +111,14 @@ class SafeModeActivity : Activity() {
         setContentView(ScrollView(this).apply {
             addView(col, MATCH_PARENT, WRAP_CONTENT)
         })
+    }
+
+    private fun relaunch(ui: String) {
+        startActivity(Intent(this, HomeActivity::class.java).apply {
+            putExtra(HomeActivity.EXTRA_UI, ui)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        })
+        finish()
     }
 
     private fun openHomeSettings() {

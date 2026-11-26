@@ -1,0 +1,235 @@
+package net.akakitune87.consolelauncher.ui
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.LruCache
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import net.akakitune87.consolelauncher.HomeActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
+
+data class App(
+    val pkg: String, val cls: String, val label: String, val system: Boolean,
+    val category: String, val shortcut: Boolean, val installed: Long,
+) { val key get() = "$pkg/$cls" }
+
+data class Battery(val level: Int, val charging: Boolean, val plugged: String, val temp: Double)
+data class Net(val type: String, val level: Int, val validated: Boolean)
+data class Notif(val id: String, val pkg: String, val app: String, val title: String, val text: String, val time: Long, val active: Boolean)
+
+/** 電脳空間マップのノード（app.js の NODES と同じ） */
+data class Node(val id: String, val x: Int, val y: Int, val en: String, val jp: String, val path: String, val parent: String?, val scene: FloatArray)
+
+val NODES = listOf(
+    Node("overview", 0, 0, "OVERVIEW", "概要", "", null, floatArrayOf(0f, 0f, 0f, 0f)),
+    Node("apps", 0, 1, "APPS", "アプリ", "apps", "overview", floatArrayOf(1f, 0f, 0f, 0f)),
+    Node("geo", 0, -1, "GEO", "現在地", "geo", "overview", floatArrayOf(0f, 1f, 0f, 0f)),
+    Node("places", 0, -2, "PLACES", "登録地点", "geo/places", "geo", floatArrayOf(0f, .3f, .8f, 0f)),
+    Node("device", -1, 0, "DEVICE", "端末", "sys", "overview", floatArrayOf(0f, 0f, .6f, 0f)),
+    Node("settings", -2, 0, "CONFIG", "設定", "sys/config", "device", floatArrayOf(0f, 0f, 1f, 0f)),
+    Node("folders", 1, 0, "STACKS", "フォルダ", "stack", "overview", floatArrayOf(0f, 0f, 0f, 1f)),
+    Node("folder", 2, 0, "STACK", "フォルダ", "stack/*", "folders", floatArrayOf(0f, 0f, .35f, 1f)),
+).associateBy { it.id }
+
+/**
+ * ネイティブ UI の状態一式。データは HomeActivity の LauncherBridge（WebView 版と共通）から取る。
+ * イベントは HomeActivity.emit() → NativeHost → onEvent() で届く（すべてメインスレッド）。
+ */
+class NodeState(val act: HomeActivity) {
+    val bridge = act.bridge
+    val prefs = Prefs(act.prefs)
+
+    // ---- アプリ・ドック・フォルダ ----
+    var apps by mutableStateOf(emptyList<App>()); private set
+    var byKey by mutableStateOf(emptyMap<String, App>()); private set
+    var dock by mutableStateOf(emptyList<String>())
+    var folders by mutableStateOf(emptyList<Prefs.Folder>())
+    private var recent = emptyList<String>()
+
+    // ---- 端末 ----
+    var battery by mutableStateOf<Battery?>(null)
+    var net by mutableStateOf<Net?>(null)
+    var rateDown by mutableFloatStateOf(Float.NaN)
+    var rateUp by mutableFloatStateOf(Float.NaN)
+    var notifAccess by mutableStateOf(false)
+    val notifs = mutableStateListOf<Notif>()
+
+    // ---- 画面 ----
+    var visible by mutableStateOf(true)
+    var screenOn by mutableStateOf(true)
+    var now by mutableLongStateOf(System.currentTimeMillis())
+    /** 背景・装飾アニメーション用の時計 [秒]（fps 上限つきで進む。描画フェーズでだけ読む） */
+    var time by mutableFloatStateOf(0f)
+    var fx by mutableStateOf(prefs.str("fx", "mid"))
+    var haptics = prefs.bool("haptics", true)
+    var toastMsg by mutableStateOf<Pair<String, Long>?>(null)
+    val events = mutableStateListOf<String>()
+    /** 概要の通知一覧を先頭へ（左下の枠をタップした時） */
+    var notifScrollTop: (() -> Unit)? = null
+
+    /** 最後に触った時刻（背景の fps を 10 秒操作が無ければ半分に） */
+    @Volatile var pokeAt = SystemClock.uptimeMillis()
+
+    val nav = Nav(this)
+
+    // ---------------------------------------------------------------- 起動
+    fun load() {
+        dock = prefs.strList("dock") ?: emptyList()
+        recent = prefs.strList("recent") ?: emptyList()
+        loadApps(first = true)
+        refreshDevice()
+        loadNotifs()
+        log("BOOT", "NATIVE")
+        log("APPS_LOADED", apps.size.toString())
+    }
+
+    fun loadApps(first: Boolean = false) {
+        val arr = runCatching { JSONArray(bridge.getApps()) }.getOrDefault(JSONArray())
+        val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+            App(it.optString("pkg"), it.optString("cls"), it.optString("label"), it.optBoolean("system"),
+                it.optString("category", "APP"), it.optBoolean("shortcut"), it.optLong("installed"))
+        }.sortedWith(compareBy(java.text.Collator.getInstance(Locale.JAPANESE)) { it.label })
+        apps = list
+        byKey = list.associateBy { it.key }
+
+        // 初回起動時の既定（app.js の loadApps と同じ規則）
+        if (first && prefs.json("dock") == null) {
+            val d = mutableListOf<String>()
+            for (w in listOf("chrome", "gm", "camera", "maps", "discord", "line")) {
+                val a = list.firstOrNull { it.pkg.lowercase().contains(w) && it.key !in d }
+                if (a != null && d.size < 5) d += a.key
+            }
+            dock = d; prefs.putStrList("dock", d)
+        }
+        var fs = prefs.folders()
+        if (fs == null) {
+            val g = LinkedHashMap<String, MutableList<String>>()
+            for (a in list) {
+                val c = if (a.pkg.startsWith("com.google.")) "GOOGLE" else a.category
+                if (c == "APP") continue
+                g.getOrPut(c) { mutableListOf() } += a.key
+            }
+            val base = java.lang.Long.toString(System.currentTimeMillis(), 36)
+            fs = g.entries.filter { it.value.size >= 2 }.mapIndexed { i, (name, keys) -> Prefs.Folder("f$base$i", name, keys) }
+            prefs.putFolders(fs)
+        }
+        // 消えたアプリを除く（保存はしない＝ JS 版と同じ）
+        dock = dock.filter { it in byKey }
+        recent = recent.filter { it in byKey }
+        folders = fs.map { f -> f.copy(apps = f.apps.filter { it in byKey }) }
+    }
+
+    fun refreshDevice() {
+        val d = runCatching { JSONObject(bridge.getDeviceInfo()) }.getOrNull() ?: return
+        d.optJSONObject("battery")?.let { battery = parseBattery(it) }
+        d.optJSONObject("network")?.let { net = parseNet(it) }
+    }
+
+    private fun parseBattery(b: JSONObject) = Battery(b.optInt("level", -1), b.optBoolean("charging"), b.optString("plugged", "NONE"), b.optDouble("temp", 0.0))
+    private fun parseNet(n: JSONObject) = Net(n.optString("type", "--"), n.optInt("level", -1), n.optBoolean("validated", true))
+
+    fun loadNotifs() {
+        val o = runCatching { JSONObject(bridge.getNotifications()) }.getOrNull() ?: return
+        notifAccess = o.optBoolean("access")
+        val arr = o.optJSONArray("list") ?: JSONArray()
+        val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+            Notif(it.optString("id").ifEmpty { it.optString("key") }, it.optString("pkg"), it.optString("app"),
+                it.optString("title"), it.optString("text"), it.optLong("time"), it.optBoolean("active", true))
+        }
+        notifs.clear(); notifs.addAll(list)
+    }
+
+    // ---- 通信速度（概要表示中だけ 2 秒ごと） ----
+    private var netPrev: Triple<Long, Long, Long>? = null
+    fun resetNet() { netPrev = null }
+    fun pollNet() {
+        val o = runCatching { JSONObject(bridge.getNetInfo()) }.getOrNull() ?: return
+        o.optJSONObject("network")?.let { net = parseNet(it) }
+        val rx = o.optLong("rx"); val tx = o.optLong("tx"); val t = o.optLong("t")
+        val p = netPrev
+        if (p != null && t > p.third && rx >= p.first) {
+            val dt = (t - p.third) / 1000f
+            rateDown = (rx - p.first) / dt; rateUp = (tx - p.second) / dt
+        } else { rateDown = Float.NaN; rateUp = Float.NaN }
+        netPrev = Triple(rx, tx, t)
+    }
+
+    // ---------------------------------------------------------------- 操作
+    fun haptic(kind: String = "tick") { if (haptics) act.haptic(kind) }
+
+    fun toast(msg: String) { toastMsg = msg to SystemClock.uptimeMillis() }
+
+    fun log(type: String, detail: String = "") {
+        val c = Calendar.getInstance()
+        val t = String.format(Locale.US, "%02d:%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), c.get(Calendar.SECOND))
+        events.add(0, "$t $type $detail".trim())
+        while (events.size > 40) events.removeAt(events.size - 1)
+    }
+
+    fun launch(a: App) {
+        haptic("confirm")
+        log("APP_LAUNCH", a.pkg)
+        recent = (listOf(a.key) + recent.filter { it != a.key }).take(12)
+        prefs.putStrList("recent", recent)
+        if (!bridge.launchApp(a.pkg, a.cls)) { toast("起動できませんでした"); log("LAUNCH_FAIL", a.pkg) }
+    }
+
+    fun openClock() {
+        log("OPEN", "CLOCK")
+        for (p in listOf("com.oneplus.deskclock", "com.google.android.deskclock", "com.android.deskclock")) if (bridge.launchPackage(p)) return
+        bridge.openAlarms()
+    }
+
+    fun openCalendar() {
+        log("OPEN", "CALENDAR")
+        for (p in listOf("com.google.android.calendar", "com.oneplus.calendar")) if (bridge.launchPackage(p)) return
+        bridge.openCalendarView()
+    }
+
+    fun escapeToStock() {
+        haptic("long")
+        log("ESCAPE", "SAFE_MODE")
+        act.goSafeMode(null)
+    }
+
+    // ---- アイコン（Bitmap のキャッシュ） ----
+    private val icons = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    fun iconCached(a: App): Bitmap? = icons.get(a.key)
+    /** IO スレッドから呼ぶ */
+    fun loadIcon(a: App): Bitmap? = icons.get(a.key) ?: bridge.iconBitmap(a.pkg, a.cls, 144)?.also { icons.put(a.key, it) }
+
+    // ---------------------------------------------------------------- ネイティブイベント
+    fun onEvent(type: String, data: JSONObject) {
+        when (type) {
+            "battery" -> {
+                val was = battery?.charging
+                val b = parseBattery(data)
+                battery = b
+                if (was != null && was != b.charging) log(if (b.charging) "POWER_IN" else "POWER_OUT", b.plugged)
+            }
+            "apps" -> {
+                log("PKG_" + data.optString("action", "CHANGED").removePrefix("PACKAGE_"), data.optString("pkg"))
+                icons.evictAll()
+                loadApps()
+            }
+            "visibility" -> {
+                visible = data.optBoolean("visible")
+                if (visible) { pokeAt = SystemClock.uptimeMillis(); now = System.currentTimeMillis(); refreshDevice(); loadNotifs() }
+            }
+            "screen" -> screenOn = data.optBoolean("on")
+            "notifs" -> loadNotifs()
+            "back" -> nav.back()
+            "home" -> nav.home()
+            "share" -> toast("URL の登録はまだ WebView 版だけです")
+        }
+    }
+}
