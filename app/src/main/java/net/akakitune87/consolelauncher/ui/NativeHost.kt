@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -61,7 +60,8 @@ class NativeHost(private val act: HomeActivity) {
 
 @Composable
 private fun NodeApp(s: NodeState, bg: NodeBackground, onFirstFrame: () -> Unit) {
-    LaunchedEffect(Unit) { withFrameNanos { }; onFirstFrame() }
+    // 最初のコンポジションが例外なく終わったら起動完了（画面 OFF でフレームが来なくても判定できるように描画は待たない）
+    LaunchedEffect(Unit) { onFirstFrame() }
     // 背景は表示中かつ画面 ON の時だけ動かす
     LaunchedEffect(s.visible, s.screenOn) { bg.setActive(s.visible && s.screenOn) }
     LaunchedEffect(s.fx) { bg.setQuality(s.fx) }

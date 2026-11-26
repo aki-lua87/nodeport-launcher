@@ -148,10 +148,12 @@ private fun Hub(s: NodeState) {
                 }
         ) {
             // 回る装飾（背景と同じ fps 上限の時計で動かす）
-            Canvas(Modifier.fillMaxSize()) { hubMotion(s.time) }
+            // 専用レイヤーにして、毎フレームの描き直しをこの Canvas だけに閉じ込める
+            Canvas(Modifier.fillMaxSize().graphicsLayer()) { hubMotion(s.time) }
             // 値（データが変わった時・分が変わった時だけ描き直す）
             val minute by remember { derivedStateOf { s.now / 60000 } }
-            Canvas(Modifier.fillMaxSize()) { hubStatic(s, tm, minute * 60000) }
+            // 発光（影）付きのリングと文字はテクスチャに焼いておき、毎フレームは貼るだけにする
+            Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { hubStatic(s, tm, minute * 60000) }
             Clock(s, (screenW * .11f).coerceIn(34f, 48f), Modifier.align(Alignment.Center))
         }
     }

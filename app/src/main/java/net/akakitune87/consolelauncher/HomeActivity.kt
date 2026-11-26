@@ -435,6 +435,8 @@ class HomeActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // ここまで来たならネイティブ UI は起動途中で落ちてはいない
+        if (native != null) prefs.edit().putBoolean(PREF_NATIVE_BOOTING, false).apply()
         web?.onPause() // 背景アニメ停止で電池節約
         web?.pauseTimers() // JS のタイマー（時計・端末情報の更新）も止める
         super.onStop()

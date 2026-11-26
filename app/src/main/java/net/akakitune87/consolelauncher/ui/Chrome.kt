@@ -202,10 +202,11 @@ private fun Dock(s: NodeState) {
     }
 }
 
-/** --edge: inset 0 0 0 1px rgba(159,211,255,.3) を形に沿って */
+/** --edge: inset 0 0 0 1px rgba(159,211,255,.3)（矩形の内側線。clip-path で斜めの角は線が切れる＝ CSS と同じ） */
+@Suppress("UNUSED_PARAMETER")
 private fun drawOutlineStroke(scope: androidx.compose.ui.graphics.drawscope.DrawScope, shape: Shape) = with(scope) {
-    val o = shape.createOutline(size, layoutDirection, this)
-    if (o is Outline.Generic) drawPath(o.path, N.i(.3f), style = Stroke(2.dp.toPx()))
+    val w = 1.dp.toPx()
+    drawRect(N.i(.3f), topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), style = Stroke(w))
 }
 
 // ---------------------------------------------------------------- トースト
