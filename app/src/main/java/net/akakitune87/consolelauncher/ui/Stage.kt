@@ -301,6 +301,8 @@ private fun Page(s: NodeState, id: String) {
             "overview" -> Overview(s)
             "apps" -> AppsPage(s)
             "folders" -> FoldersPage(s)
+            "device" -> DevicePage(s)
+            "settings" -> SettingsPage(s)
             "folder" -> FolderPage(s)
             else -> StubPage(s, id)
         }

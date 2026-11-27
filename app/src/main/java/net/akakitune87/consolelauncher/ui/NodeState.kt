@@ -73,7 +73,9 @@ class NodeState(val act: HomeActivity) {
     /** 背景・装飾アニメーション用の時計 [秒]（fps 上限つきで進む。描画フェーズでだけ読む） */
     var time by mutableFloatStateOf(0f)
     var fx by mutableStateOf(prefs.str("fx", "mid"))
-    var haptics = prefs.bool("haptics", true)
+    var hapticsOn by mutableStateOf(prefs.bool("haptics", true))
+    /** getDeviceInfo() の JSON そのまま（DEVICE ノード用） */
+    var device by mutableStateOf<JSONObject?>(null)
     var toastMsg by mutableStateOf<Pair<String, Long>?>(null)
     val events = mutableStateListOf<String>()
     /** 概要の通知一覧を先頭へ（左下の枠をタップした時） */
@@ -139,6 +141,7 @@ class NodeState(val act: HomeActivity) {
 
     fun refreshDevice() {
         val d = runCatching { JSONObject(bridge.getDeviceInfo()) }.getOrNull() ?: return
+        device = d
         d.optJSONObject("battery")?.let { battery = parseBattery(it) }
         d.optJSONObject("network")?.let { net = parseNet(it) }
     }
@@ -173,7 +176,7 @@ class NodeState(val act: HomeActivity) {
     }
 
     // ---------------------------------------------------------------- 操作
-    fun haptic(kind: String = "tick") { if (haptics) act.haptic(kind) }
+    fun haptic(kind: String = "tick") { if (hapticsOn) act.haptic(kind) }
 
     fun toast(msg: String) { toastMsg = msg to SystemClock.uptimeMillis() }
 
@@ -336,6 +339,7 @@ class NodeState(val act: HomeActivity) {
                 val was = battery?.charging
                 val b = parseBattery(data)
                 battery = b
+                device?.let { device = JSONObject(it.toString()).put("battery", data) }
                 if (was != null && was != b.charging) log(if (b.charging) "POWER_IN" else "POWER_OUT", b.plugged)
             }
             "apps" -> {
