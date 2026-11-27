@@ -153,6 +153,7 @@ fun SearchBox(s: NodeState, placeholder: String, value: String, onChange: (Strin
 fun AppRow(
     s: NodeState, index: Int, labB: String, labSmall: String, name: String, sub: String,
     app: App? = null, arrow: String = "▶", danger: Boolean = false, glyph: String? = null,
+    icon: (@Composable () -> Unit)? = null,
     onLong: (() -> Unit)? = null, onTap: () -> Unit,
 ) {
     var down by remember { mutableStateOf(false) }
@@ -198,7 +199,8 @@ fun AppRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (app != null) AppIcon(s, app, 30f, radius = 8f, bg = N.i(.08f))
+            if (icon != null) icon()
+            else if (app != null) AppIcon(s, app, 30f, radius = 8f, bg = N.i(.08f))
             else if (glyph != null) Box(Modifier.width(30.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(N.c(.22f)), contentAlignment = Alignment.Center) {
                 BasicText(glyph, style = big(15f).copy(shadow = null))
             }

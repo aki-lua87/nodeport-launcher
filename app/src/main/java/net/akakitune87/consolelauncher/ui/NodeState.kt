@@ -91,6 +91,7 @@ class NodeState(val act: HomeActivity) {
     var filter by mutableStateOf("ALL")
 
     val nav = Nav(this)
+    val geo = GeoState(this)
 
     // ---------------------------------------------------------------- 起動
     fun load() {
@@ -254,7 +255,7 @@ class NodeState(val act: HomeActivity) {
                 }
                 return@SheetSpec
             }
-            Act(this@NodeState, "現在地に登録", "GEO") { closeSheet(); toast("現在地への登録は WebView 版で（GEO は移植中）") }
+            Act(this@NodeState, "現在地に登録", "GEO") { memoSheet(a) }
             Act(this@NodeState, "アプリ情報", "APP INFO") { closeSheet(); bridge.openAppInfo(a.pkg) }
             Act(this@NodeState, "アンインストール", "UNINSTALL", red = true) { closeSheet(); bridge.uninstallApp(a.pkg) }
         })
@@ -349,13 +350,23 @@ class NodeState(val act: HomeActivity) {
             }
             "visibility" -> {
                 visible = data.optBoolean("visible")
-                if (visible) { pokeAt = SystemClock.uptimeMillis(); now = System.currentTimeMillis(); refreshDevice(); loadNotifs() }
+                if (visible) {
+                    pokeAt = SystemClock.uptimeMillis(); now = System.currentTimeMillis(); refreshDevice(); loadNotifs()
+                    if (nav.current == "geo") geo.requestLocation(false)
+                }
             }
             "screen" -> screenOn = data.optBoolean("on")
             "notifs" -> loadNotifs()
             "back" -> nav.back()
             "home" -> nav.home()
-            "share" -> toast("URL の登録はまだ WebView 版だけです")
+            "location" -> geo.onLocation(data)
+            "favicon" -> geo.favVersion++
+            // 他アプリの共有から URL を受け取った → GEO へ移動して URL 登録シートを開く
+            "share" -> {
+                val m = Regex("""https?://\S+""").find(data.optString("text"))
+                if (m == null) toast("URL が見つかりませんでした")
+                else { closeSheet(); nav.go("geo"); registerSheet("url", m.value, data.optString("subject")) }
+            }
         }
     }
 }

@@ -121,6 +121,7 @@ class Nav(private val s: NodeState) {
         s.pokeAt = SystemClock.uptimeMillis()
         s.haptic()
         s.log("ROUTE", "/" + pathOf(id))
+        if (id == "geo") s.geo.requestLocation(false) // 位置情報は ↑ GEO に入った時だけ取得
         val dist = hypot(startPx.x, startPx.y) / s.act.resources.displayMetrics.density
         val dur = (380 - min(140f, dist * .6f)).roundToInt()
         job = scope?.launch {
@@ -302,6 +303,8 @@ private fun Page(s: NodeState, id: String) {
             "apps" -> AppsPage(s)
             "folders" -> FoldersPage(s)
             "device" -> DevicePage(s)
+            "geo" -> GeoPage(s)
+            "places" -> PlacesPage(s)
             "settings" -> SettingsPage(s)
             "folder" -> FolderPage(s)
             else -> StubPage(s, id)
