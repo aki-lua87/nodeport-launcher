@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +72,7 @@ private fun NodeApp(s: NodeState, bg: NodeBackground, onFirstFrame: () -> Unit) 
         while (s.visible) { delay(15_000); s.refreshDevice() }
     }
     Box(Modifier.fillMaxSize().nodeGestures(s)) {
+        Hud(s)
         // #app: padding (inset+8) 12px
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             AddressBar(s)
@@ -97,9 +100,17 @@ fun PageHead(en: String, jp: String, sub: String, count: String? = null, align: 
             }
             Row(verticalAlignment = Alignment.Top) {
                 BasicText(jp, style = BaseText.copy(fontFamily = FJpTitle, fontWeight = FontWeight.ExtraBold, fontSize = if (align == "center") 36.sp else 40.sp, color = N.hi,
+                    // h1 { line-height: 1.08 }（明朝の既定の行送りは高すぎる）
+                    lineHeight = if (align == "center") (36 * 1.08).sp else (40 * 1.08).sp,
+                    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None),
                     letterSpacing = androidx.compose.ui.unit.TextUnit(.05f, androidx.compose.ui.unit.TextUnitType.Em),
                     shadow = androidx.compose.ui.graphics.Shadow(N.c(.45f), Offset.Zero, 32f)),
-                    modifier = Modifier.padding(top = 2.dp).drawBehind {
+                    // 行の高さを font-size × 1.08 に固定し、字面は中央に（はみ出しは描画のみ）
+                    modifier = Modifier.padding(top = 2.dp)
+                        .height(if (align == "center") (36 * 1.08).dp else (40 * 1.08).dp)
+                        .wrapContentHeight(Alignment.CenterVertically, unbounded = true)
+                        .drawBehind {
                         // h1::after: 中ほどを横切る細い光の線
                         val y = size.height * .58f
                         drawRect(

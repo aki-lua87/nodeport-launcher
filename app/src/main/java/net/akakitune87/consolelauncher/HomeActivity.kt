@@ -64,7 +64,7 @@ class HomeActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private var web: WebView? = null
     private var native: NativeHost? = null
-    var uiMode = "web"
+    var uiMode = "native"
         private set
     lateinit var bridge: LauncherBridge
         private set
@@ -112,7 +112,7 @@ class HomeActivity : ComponentActivity() {
             prefs.edit().putString(PREF_UI, it).remove(PREF_NATIVE_CRASH).putBoolean(PREF_NATIVE_BOOTING, false).commit()
             intent.removeExtra(EXTRA_UI)
         }
-        uiMode = if (prefs.getString(PREF_UI, "web") == "native") "native" else "web"
+        uiMode = if (prefs.getString(PREF_UI, "native") == "web") "web" else "native"
         var crashReason: String? = null
         if (uiMode == "native") {
             val crash = prefs.getString(PREF_NATIVE_CRASH, null)
@@ -177,7 +177,7 @@ class HomeActivity : ComponentActivity() {
         override fun uncaughtException(t: Thread, e: Throwable) {
             runCatching {
                 val p = ctx.getSharedPreferences("console", MODE_PRIVATE)
-                if (p.getString(PREF_UI, "web") == "native") {
+                if (p.getString(PREF_UI, "native") == "native") {
                     p.edit().putString(PREF_NATIVE_CRASH, "${e.javaClass.simpleName}: ${e.message}".take(300)).commit()
                 }
             }

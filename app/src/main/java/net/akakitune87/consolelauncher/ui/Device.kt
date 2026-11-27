@@ -148,9 +148,9 @@ private val SYS = listOf(
 fun SettingsPage(s: NodeState) {
     val list = rememberLazyListState()
     LazyColumn(state = list, modifier = Modifier.fillMaxSize().navScroller(s, "settings", list).scrollMask(),
-        contentPadding = PaddingValues(start = 2.dp, end = 4.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        contentPadding = PaddingValues(start = 2.dp, end = 4.dp, bottom = 18.dp)) {
         item(key = "head") { PageHead("NODE://SYS/CONFIG", "設定", "SYSTEM LINKS · LAUNCHER CONFIG") }
-        item(key = "l") { SecHead("LAUNCHER", "このランチャー") }
+        item(key = "l") { SecHead("LAUNCHER", "このランチャー", top = 2.dp) }
         item(key = "ui") {
             Opt(s, "UI", "WebView 版 ⇄ ネイティブ版（テーマは WebView 版で）", listOf("web" to "WEB", "native" to "NATIVE"), "native") { v ->
                 if (v == "web") { s.haptic("confirm"); s.act.setUiMode("web") }
@@ -169,13 +169,15 @@ fun SettingsPage(s: NodeState) {
         item(key = "s") { SecHead("SYSTEM", "端末の設定を開く") }
         items(SYS.size, key = { "sys$it" }) { i ->
             val (k, en, jp) = SYS[i]
-            AppRow(s, i, en, (i + 1).toString().padStart(2, '0'), jp, "android.settings.$k", arrow = "↗") {
-                s.haptic(); s.log("SETTINGS", k); s.bridge.openSettings(k)
+            Box(Modifier.padding(bottom = if (i < SYS.size - 1) 5.dp else 0.dp)) {
+                AppRow(s, i, en, (i + 1).toString().padStart(2, '0'), jp, "android.settings.$k", arrow = "↗") {
+                    s.haptic(); s.log("SETTINGS", k); s.bridge.openSettings(k)
+                }
             }
         }
         item(key = "e") { SecHead("ESCAPE", "脱出経路") }
-        item(key = "esc") { AppRow(s, 0, "RETURN", "SAFE MODE", "普段のランチャーに戻す", "ネイティブのセーフモード画面を開く", arrow = "⏻", danger = true) { s.escapeToStock() } }
-        item(key = "home") { AppRow(s, 1, "HOME", "DEFAULT", "既定のホームアプリを変更", "android.settings.HOME_SETTINGS", arrow = "↗") { s.haptic(); s.bridge.openHomeSettings() } }
+        item(key = "esc") { Box(Modifier.padding(bottom = 5.dp)) { AppRow(s, 0, "RETURN", "SAFE MODE", "普段のランチャーに戻す", "ネイティブのセーフモード画面を開く", arrow = "⏻", danger = true) { s.escapeToStock() } } }
+        item(key = "home") { Box(Modifier.padding(bottom = 5.dp)) { AppRow(s, 1, "HOME", "DEFAULT", "既定のホームアプリを変更", "android.settings.HOME_SETTINGS", arrow = "↗") { s.haptic(); s.bridge.openHomeSettings() } } }
         item(key = "reload") { AppRow(s, 2, "RELOAD", "UI", "UI を再読み込み", "NATIVE UI · COMPOSE + AGSL", arrow = "↻") { s.act.reloadUi() } }
         item(key = "note") {
             BasicText("上部のアドレスバー（node://…）や画面左下の小さな「SAFE」タブを長押ししても、いつでもセーフモードに入れます（UI が固まっていても有効）。",

@@ -79,9 +79,9 @@ class SafeModeActivity : Activity() {
         }
 
         col.addView(header("UI を選んで戻る"))
-        val cur = getSharedPreferences("console", MODE_PRIVATE).getString(HomeActivity.PREF_UI, "web")
-        col.addView(button((if (cur == "web") "● " else "") + "WebView UI で起動（従来版）") { relaunch("web") })
-        col.addView(button((if (cur == "native") "● " else "") + "ネイティブ UI で起動（Compose 版・試験中）") { relaunch("native") })
+        val cur = getSharedPreferences("console", MODE_PRIVATE).getString(HomeActivity.PREF_UI, "native")
+        col.addView(button((if (cur == "web") "● " else "") + "WebView UI で起動（旧版・HTML）") { relaunch("web") })
+        col.addView(button((if (cur == "native") "● " else "") + "ネイティブ UI で起動（標準）") { relaunch("native") })
 
         col.addView(header("その他"))
         col.addView(button("今の UI を再読み込みして戻る") {

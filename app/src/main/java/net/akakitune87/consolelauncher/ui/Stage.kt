@@ -72,6 +72,9 @@ class Nav(private val s: NodeState) {
     var dragDir by mutableStateOf(0 to 0)
     /** 隣接リンクの強調（ドラッグ中の行き先） */
     var hot by mutableStateOf<Pair<Int, Int>?>(null)
+    /** 遷移演出（ビーム・グリッド・ルートログ） */
+    var warp by mutableStateOf<WarpSpec?>(null)
+    private var warpSeq = 0
 
     /** ページ間隔（W/H = ステージ + 28px） */
     var pitchX = 1f; var pitchY = 1f
@@ -121,6 +124,13 @@ class Nav(private val s: NodeState) {
         s.pokeAt = SystemClock.uptimeMillis()
         s.haptic()
         s.log("ROUTE", "/" + pathOf(id))
+        val hex = Integer.toHexString((Math.random() * 0xffff).toInt()).uppercase().padStart(4, '0')
+        warp = WarpSpec(++warpSeq, dx, dy,
+            listOf(
+                ">> ROUTE node://${pathOf(id)}",
+                ">> VEC (${if (dx >= 0) "+" else ""}$dx,${if (dy <= 0) "+" else "-"}${kotlin.math.abs(dy)})  HOP 0x$hex",
+                ">> LINK ${to.en} ESTABLISHED",
+            ).joinToString("\n"))
         if (id == "geo") s.geo.requestLocation(false) // 位置情報は ↑ GEO に入った時だけ取得
         val dist = hypot(startPx.x, startPx.y) / s.act.resources.displayMetrics.density
         val dur = (380 - min(140f, dist * .6f)).roundToInt()
@@ -290,6 +300,7 @@ fun Stage(s: NodeState, modifier: Modifier = Modifier) {
                 }
             ) { Page(s, id) }
         }
+        Warp(s)
         Links(s)
     }
 }

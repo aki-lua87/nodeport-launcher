@@ -121,7 +121,8 @@ fun Overview(s: NodeState) {
     }
     Column(Modifier.fillMaxSize()) {
         Hub(s)
-        NotifSection(s, Modifier.weight(1f))
+        // WebView 版と下端を揃える（一覧の見える範囲が少し短い）
+        NotifSection(s, Modifier.weight(1f).padding(bottom = 14.dp))
     }
 }
 

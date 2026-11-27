@@ -63,8 +63,8 @@ private val pad2 = { n: Int -> n.toString().padStart(2, '0') }
 
 /** セクション見出し（.sec-h） */
 @Composable
-fun SecHead(en: String, jp: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+fun SecHead(en: String, jp: String, modifier: Modifier = Modifier, top: androidx.compose.ui.unit.Dp = 14.dp) {
+    Row(modifier.fillMaxWidth().padding(top = top, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicText(en, style = cond(14f, N.ink, FontWeight.ExtraBold, italic = true, spacing = .14f))
         BasicText(jp, style = mono(9f, N.muted, spacing = .05f))
         Box(Modifier.weight(1f).size(1.dp).background(N.line))

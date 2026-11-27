@@ -1,16 +1,25 @@
 # NodeportLauncher
 
 SF コンソール風の Android ホームランチャー（自分用の試作）。
-画面は `app/src/main/assets/www/` の HTML/CSS/JS（WebGL 背景）で描き、Kotlin 側はデータ取得・アプリ起動・脱出経路を担当します。
+画面はネイティブ（Jetpack Compose + AGSL 背景）で描き、Kotlin のデータ層（`LauncherBridge.kt` など）がアプリ一覧・起動・端末情報・脱出経路を担当します。
+以前の HTML/CSS/JS（WebGL 背景）版 UI も `app/src/main/assets/www/` に残っていて、設定やセーフモードから切り替えられます（同じ保存データを共有）。
 
 ## 構成
 
 ```
 app/src/main/
 ├─ java/net/akakitune87/consolelauncher/
-│   ├─ HomeActivity.kt     ランチャー本体（WebView、ウォッチドッグ、SAFE タブ）
-│   ├─ LauncherBridge.kt   JS ↔ ネイティブの窓口（アプリ一覧・起動・端末情報・保存）
-│   └─ SafeModeActivity.kt 脱出画面（WebView 非使用のネイティブ UI）
+│   ├─ HomeActivity.kt     ランチャー本体（UI の載せ替え、ウォッチドッグ、異常終了時の WebView 版への退避、SAFE タブ）
+│   ├─ LauncherBridge.kt   データ層（アプリ一覧・起動・端末情報・保存）。WebView 版からは JS の窓口
+│   ├─ SafeModeActivity.kt 脱出画面（素の View のみ。UI の選択もここ）
+│   └─ ui/                 ネイティブ版 UI（Compose）
+│       ├─ NativeHost.kt    入れ物（背景 SurfaceView ＋ ComposeView）
+│       ├─ NodeBackground.kt AGSL 背景（bg.js の NODE を移植、低解像度・fps 上限つき）
+│       ├─ NodeState.kt / GeoState.kt / Prefs.kt  状態と保存（WebView 版と同じ JSON 形式）
+│       ├─ Stage.kt         ノード間の遷移・スワイプ・隣接リンク
+│       ├─ Chrome.kt / Sheet.kt / Fx.kt  アドレスバー・ドック・シート・HUD・遷移演出
+│       └─ Overview.kt / Apps.kt / Folders.kt / Device.kt / Geo.kt  各ノード
+│   （設計と移行の経緯は docs/NATIVE_PLAN.md）
 └─ assets/www/
     ├─ index.html
     ├─ css/style.css
@@ -50,6 +59,8 @@ WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端
 | 設定画面 05 → ESCAPE | 通常時 |
 | 画面左下の小さな **SAFE** タブを長押し | UI が固まっていても有効（ネイティブ View） |
 | 自動でセーフモードへ | UI が 12 秒以内に起動しない / 読み込み失敗 / 描画プロセスが落ちた時 |
+| 自動で WebView 版へ | ネイティブ UI が起動中・使用中に異常終了した時（次回起動で切り替え、理由をセーフモードに表示） |
+| セーフモードの「WebView UI で起動」/「ネイティブ UI で起動」 | UI の切り替え（`adb shell am start -n net.akakitune87.consolelauncher/.HomeActivity --es ui web` でも可） |
 | 他のランチャーのアプリ一覧の「Nodeport SAFE」 | このランチャー以外から |
 | `adb shell am start -n net.akakitune87.consolelauncher/.SafeModeActivity` | PC から |
 | `adb uninstall net.akakitune87.consolelauncher` | 最終手段 |
@@ -132,17 +143,18 @@ git switch -c try-mint design/mint-v1
 1. ✅ 殻・WebView・アプリ一覧/起動・端末情報・脱出経路
 2. ✅ 電脳空間マップ（上下左右ノード）・NODE テーマ・遷移演出・フォルダ/ドック並べ替え
 2.5 ✅ 位置情報ランチャー（↑ GEO / PLACES）
-2.9 UI の細部調整（いまここ）
+2.9 ✅ UI の細部調整
+2.95 ✅ ネイティブ版 UI（Compose + AGSL）へ移行（WebView 版は切り替え用に残す）
 3. カレンダー（CalendarContract）・✅ 通知（NotificationListenerService）
 4. AI チャット（Claude / Gemini API）
 5. Google サービス（OAuth: Gmail / Tasks / Drive）
 
-## 将来ネイティブ（Compose + AGSL）に移す場合
+## ネイティブ版について
 
-- `bridge.js` の `Bridge` API 一覧がそのまま「ネイティブ版で必要な機能一覧」になります
-- `LauncherBridge.kt` のデータ取得部分（アプリ一覧・端末情報など）はそのまま流用可能
-- `bg.js` の GLSL はほぼそのまま AGSL（RuntimeShader）に移植可能
-- CSS の色・フォント・寸法（`:root` の変数）がデザイントークンになります
+- 見た目・挙動の基準は WebView 版の NODE テーマ（タグ `design/node-v3`）。ネイティブ版は NODE テーマ固定（MINT / CYBER は WebView 版のみ）
+- 設定 → UI の WEB / NATIVE で切り替え。保存データ（フォルダ・ドック・登録地点・背景エフェクトなど）は共通
+- フォントは OFL の Oxanium / Chakra Petch / JetBrains Mono を同梱（`res/font/`）。和文は端末の Noto CJK
+- 背景は MID で物理解像度の 1/3・30fps（10 秒操作が無ければ半分）、非表示・画面 OFF で停止
 
 ## ライセンス
 

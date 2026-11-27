@@ -741,8 +741,8 @@
           <span class="body"><span class="txt"><div class="name">普段のランチャーに戻す</div><div class="pkg">ネイティブのセーフモード画面を開く</div></span><span class="arrow">⏻</span></span></button>
         <button class="row" id="sHome"><span class="lab"><b>HOME</b><small>DEFAULT</small></span>
           <span class="body"><span class="txt"><div class="name">既定のホームアプリを変更</div><div class="pkg">android.settings.HOME_SETTINGS</div></span><span class="arrow">↗</span></span></button>
-        <button class="row" id="sNative"><span class="lab"><b>NATIVE</b><small>BETA</small></span>
-          <span class="body"><span class="txt"><div class="name">ネイティブ UI に切り替え</div><div class="pkg">Compose + AGSL 版（戻す: セーフモード / 設定）</div></span><span class="arrow">⇄</span></span></button>
+        <button class="row" id="sNative"><span class="lab"><b>NATIVE</b><small>UI</small></span>
+          <span class="body"><span class="txt"><div class="name">ネイティブ UI に切り替え（標準）</div><div class="pkg">Compose + AGSL 版（WebView 版へはセーフモード / 設定から）</div></span><span class="arrow">⇄</span></span></button>
         <button class="row" id="sReload"><span class="lab"><b>RELOAD</b><small>UI</small></span>
           <span class="body"><span class="txt"><div class="name">UI を再読み込み</div><div class="pkg">${Bridge.isNative ? 'NATIVE BRIDGE CONNECTED' : 'BROWSER MOCK MODE'}</div></span><span class="arrow">↻</span></span></button>
       </div>
