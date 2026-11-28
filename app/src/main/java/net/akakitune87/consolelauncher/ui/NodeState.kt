@@ -41,6 +41,8 @@ val NODES = listOf(
     Node("settings", -2, 0, "CONFIG", "設定", "sys/config", "device", floatArrayOf(0f, 0f, 1f, 0f)),
     Node("folders", 1, 0, "STACKS", "フォルダ", "stack", "overview", floatArrayOf(0f, 0f, 0f, 1f)),
     Node("folder", 2, 0, "STACK", "フォルダ", "stack/*", "folders", floatArrayOf(0f, 0f, .35f, 1f)),
+    // 概要の左下。スワイプの隣接には入れず、概要の NOTIFY 見出し・左下のリングのタップで斜めに移動する
+    Node("notify", -1, 1, "NOTIFY", "通知", "notify", "overview", floatArrayOf(.4f, 0f, .3f, 0f)),
 ).associateBy { it.id }
 
 /**
@@ -81,8 +83,6 @@ class NodeState(val act: HomeActivity) {
     var device by mutableStateOf<JSONObject?>(null)
     var toastMsg by mutableStateOf<Pair<String, Long>?>(null)
     val events = mutableStateListOf<String>()
-    /** 概要の通知一覧を先頭へ（左下の枠をタップした時） */
-    var notifScrollTop: (() -> Unit)? = null
 
     /** 最後に触った時刻（背景の fps を 10 秒操作が無ければ半分に） */
     @Volatile var pokeAt = SystemClock.uptimeMillis()

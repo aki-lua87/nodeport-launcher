@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -142,7 +143,7 @@ private fun Hub(s: NodeState) {
                         when (i) {
                             0 -> { s.haptic(); s.bridge.openSettings("battery") }
                             1 -> { s.haptic(); s.openCalendar() }
-                            2 -> { s.haptic(); if (!s.notifAccess) s.bridge.openNotificationAccess() else s.notifScrollTop?.invoke() }
+                            2 -> { s.haptic(); if (!s.notifAccess) s.bridge.openNotificationAccess() else s.nav.go("notify") }
                             3 -> { s.haptic(); s.bridge.openSettings(if (s.net?.type == "CELL") "network" else "wifi") }
                         }
                     }
@@ -264,56 +265,86 @@ private fun DrawScope.text(tm: androidx.compose.ui.text.TextMeasurer, s: String,
 
 // ---------------------------------------------------------------- 通知（概要の下段）
 
+/** 概要の下段: 最新 5 件だけ（スクロールなし）。見出しのタップで ↙ NOTIFY（全件）へ */
 @Composable
 private fun NotifSection(s: NodeState, modifier: Modifier) {
-    val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    s.notifScrollTop = { scope.launch { list.animateScrollToItem(0) } }
     val minute by remember { derivedStateOf { s.now / 60000 } }
-    Column(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        // .sec-h
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 4.dp).clipToBounds()) {
+        // .sec-h（CLEAR 以外の部分をタップ → 通知ノードへ斜めに移動）
+        Row(
+            Modifier.fillMaxWidth().tap(s) { s.haptic(); if (!s.notifAccess) s.bridge.openNotificationAccess() else s.nav.go("notify") }
+                .padding(top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             BasicText("NOTIFY", style = cond(14f, N.ink, FontWeight.ExtraBold, italic = true, spacing = .14f))
             BasicText("通知", style = mono(9f, N.muted, spacing = .05f))
             Box(Modifier.weight(1f).height(1.dp).background(N.line))
             if (s.notifAccess && s.notifs.isNotEmpty()) {
-                BasicText(s.notifs.size.toString(), style = mono(11f, N.hi))
-                BasicText("CLEAR", style = mono(9f, N.ink, spacing = .12f),
-                    modifier = Modifier.border(1.dp, N.line).tap(s) { s.haptic(); s.bridge.dismissAllNotifications(); s.log("NOTIFY", "CLEAR_ALL") }
-                        .padding(horizontal = 8.dp, vertical = 3.dp))
+                BasicText("↙ ${s.notifs.size}", style = mono(11f, N.hi))
+                ClearButton(s)
             }
         }
-        if (!s.notifAccess) {
-            Column(
-                Modifier.fillMaxWidth().drawBehind {
-                    drawRect(N.line, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
-                }.tap(s) { s.haptic(); s.bridge.openNotificationAccess() }.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                BasicText("通知へのアクセスを許可", style = BaseText.copy(color = N.hi, fontWeight = FontWeight.Bold))
-                BasicText("設定 →「NodeportLauncher」を ON（内容は端末内で読むだけ）", style = mono(9f, N.muted))
-            }
-            return@Column
-        }
+        if (!s.notifAccess) { AllowBox(s); return@Column }
         if (s.notifs.isEmpty()) {
             BasicText("通知はありません", style = BaseText.copy(fontSize = 10.sp, color = N.muted), modifier = Modifier.padding(vertical = 8.dp))
             return@Column
         }
-        LazyColumn(
-            state = list,
-            modifier = Modifier.weight(1f).fillMaxWidth()
-                .navScroller(s, "overview", list)
-                // mask-image: linear-gradient(to bottom, #000 88%, transparent)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(Brush.verticalGradient(.88f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-                },
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 14.dp),
-        ) {
-            items(s.notifs, key = { it.id }) { n -> NotifRow(s, n, minute * 60000) }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (n in s.notifs.take(5)) androidx.compose.runtime.key(n.id) { NotifRow(s, n, minute * 60000) }
         }
+    }
+}
+
+@Composable
+private fun ClearButton(s: NodeState) {
+    BasicText("CLEAR", style = mono(9f, N.ink, spacing = .12f),
+        modifier = Modifier.border(1.dp, N.line).tap(s) { s.haptic(); s.bridge.dismissAllNotifications(); s.log("NOTIFY", "CLEAR_ALL") }
+            .padding(horizontal = 8.dp, vertical = 3.dp))
+}
+
+@Composable
+private fun AllowBox(s: NodeState) {
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            drawRect(N.line, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
+        }.tap(s) { s.haptic(); s.bridge.openNotificationAccess() }.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        BasicText("通知へのアクセスを許可", style = BaseText.copy(color = N.hi, fontWeight = FontWeight.Bold))
+        BasicText("設定 →「NodeportLauncher」を ON（内容は端末内で読むだけ）", style = mono(9f, N.muted))
+    }
+}
+
+// ---------------------------------------------------------------- [-1,+1] NOTIFY: 通知の履歴（最新 100 件）
+
+@Composable
+fun NotifyPage(s: NodeState) {
+    val minute by remember { derivedStateOf { s.now / 60000 } }
+    // 概要以外でも「◯分前」を更新する
+    LaunchedEffect(s.visible) { while (s.visible) { s.now = System.currentTimeMillis(); delay(30_000) } }
+    val list = rememberLazyListState()
+    LazyColumn(
+        state = list,
+        modifier = Modifier.fillMaxSize().navScroller(s, "notify", list).scrollMask(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 2.dp, end = 4.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        item(key = "head") {
+            PageHead("NODE://NOTIFY", "通知", "HISTORY · 最新 100 件 · TAP → OPEN · HOLD → DISMISS",
+                count = if (s.notifAccess) s.notifs.size.toString() else null)
+        }
+        if (!s.notifAccess) { item(key = "allow") { AllowBox(s) }; return@LazyColumn }
+        item(key = "ctl") {
+            Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val unread = s.notifs.count { it.active }
+                BasicText("UNREAD $unread · READ ${s.notifs.size - unread}", style = mono(9f, N.muted, spacing = .08f), modifier = Modifier.weight(1f))
+                if (s.notifs.isNotEmpty()) ClearButton(s)
+            }
+        }
+        if (s.notifs.isEmpty()) item(key = "empty") {
+            BasicText("通知はありません", style = BaseText.copy(fontSize = 10.sp, color = N.muted), modifier = Modifier.padding(vertical = 8.dp))
+        }
+        items(s.notifs, key = { it.id }) { n -> NotifRow(s, n, minute * 60000) }
     }
 }
 

@@ -330,7 +330,7 @@ class LauncherBridge(private val act: HomeActivity) {
 
     private val notifComponent get() = ComponentName(act, NotifService::class.java)
 
-    /** {access, list:[...]}。list は届いた順の履歴（最新 20 件、active=まだ通知シェードにある） */
+    /** {access, list:[...]}。list は届いた順の履歴（最新 100 件、active=まだ通知シェードにある） */
     @JavascriptInterface
     fun getNotifications(): String {
         val nm = act.getSystemService(android.app.NotificationManager::class.java)
