@@ -45,25 +45,6 @@
             </intent-filter>
         </activity>
 
-        <!--
-            脱出用セーフモード（Compose を使わない素の View の画面）。
-            ・設定ノードの「RETURN / SAFE MODE」、アドレスバーの長押し
-            ・画面左下の SAFE タブを長押し
-            ・UI が読み込めない / 固まった時は自動で表示
-            ・adb shell am start -n net.akakitune87.consolelauncher/.SafeModeActivity
-        -->
-        <activity
-            android:name=".SafeModeActivity"
-            android:exported="true"
-            android:label="@string/safe_name"
-            android:taskAffinity="net.akakitune87.consolelauncher.safe"
-            android:theme="@android:style/Theme.DeviceDefault">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <!-- 共有メニューから URL を受け取り、現在地に登録する（画面なし） -->
         <activity
             android:name=".ShareActivity"

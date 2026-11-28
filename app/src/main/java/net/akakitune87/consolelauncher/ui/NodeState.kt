@@ -211,12 +211,6 @@ class NodeState(val act: HomeActivity) {
         bridge.openCalendarView()
     }
 
-    fun escapeToStock() {
-        haptic("long")
-        log("ESCAPE", "SAFE_MODE")
-        act.goSafeMode(null)
-    }
-
     // ---------------------------------------------------------------- シート（app.js appSheet / folderPicker / newFolder）
     fun openSheet(spec: SheetSpec) { sheet = spec }
     fun closeSheet() { sheet = null }

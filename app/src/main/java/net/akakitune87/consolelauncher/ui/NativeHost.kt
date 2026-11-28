@@ -36,14 +36,14 @@ import org.json.JSONObject
 
 /**
  * ネイティブ UI（Compose + AGSL）の入れ物。HomeActivity の root に載る。
- *  [背景 SurfaceView（AGSL）] の上に [ComposeView（透明）]。左下の SAFE タブは HomeActivity がさらに上に重ねる。
+ *  [背景 SurfaceView（AGSL）] の上に [ComposeView（透明）]。
  */
 class NativeHost(private val act: HomeActivity) {
     private val state = NodeState(act).also { it.load() }
     private val bg = NodeBackground(act, state)
     private val compose = ComposeView(act).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        // 後ろに重なる SAFE タブにもインセット（ナビバーの高さ）が届くよう、ここで消費しない
+        // インセットはここで消費しない（親の HomeActivity でも使う）
         consumeWindowInsets = false
         setContent { NodeApp(state, bg, onFirstFrame = { act.onNativeFirstFrame() }) }
     }
@@ -140,29 +140,6 @@ fun StubPage(s: NodeState, id: String) {
             "このノードは表示できません。",
             style = BaseText.copy(color = N.hi, fontSize = 12.sp), modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         )
-        if (id == "settings") {
-            StubButton(s, "RETURN", "SAFE MODE", "普段のランチャーに戻す", "ネイティブのセーフモード画面を開く", danger = true) { s.escapeToStock() }
-        }
     }
 }
 
-/** .row（左にラベル、右に本文） */
-@Composable
-private fun StubButton(s: NodeState, en: String, small: String, name: String, sub: String, danger: Boolean = false, onTap: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp).tap(s, onTap = onTap)) {
-        Column(
-            Modifier.width(62.dp).background(if (danger) N.red else N.c(.14f))
-                .drawBehind { if (!danger) drawRect(N.ink, size = Size(3.dp.toPx(), size.height)) }
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-        ) {
-            BasicText(en, style = mono(10f, if (danger) Color.White else N.ink, bold = true))
-            BasicText(small, style = mono(8f, if (danger) Color.White else N.mint2))
-        }
-        Column(
-            Modifier.weight(1f).background(N.p(.88f)).border(1.dp, N.i(.3f)).padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-            BasicText(name, style = BaseText.copy(color = N.hi, fontWeight = FontWeight.Bold))
-            BasicText(sub, style = mono(9f, N.muted))
-        }
-    }
-}

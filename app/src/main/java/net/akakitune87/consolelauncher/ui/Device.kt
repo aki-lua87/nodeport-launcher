@@ -171,11 +171,10 @@ fun SettingsPage(s: NodeState) {
             }
         }
         item(key = "e") { SecHead("ESCAPE", "脱出経路") }
-        item(key = "esc") { Box(Modifier.padding(bottom = 5.dp)) { AppRow(s, 0, "RETURN", "SAFE MODE", "普段のランチャーに戻す", "ネイティブのセーフモード画面を開く", arrow = "⏻", danger = true) { s.escapeToStock() } } }
-        item(key = "home") { Box(Modifier.padding(bottom = 5.dp)) { AppRow(s, 1, "HOME", "DEFAULT", "既定のホームアプリを変更", "android.settings.HOME_SETTINGS", arrow = "↗") { s.haptic(); s.bridge.openHomeSettings() } } }
-        item(key = "reload") { AppRow(s, 2, "RELOAD", "UI", "UI を再読み込み", "NATIVE UI · COMPOSE + AGSL", arrow = "↻") { s.act.reloadUi() } }
+        item(key = "home") { Box(Modifier.padding(bottom = 5.dp)) { AppRow(s, 0, "HOME", "DEFAULT", "既定のホームアプリを変更", "普段のランチャーに戻す時はここから", arrow = "↗") { s.haptic(); s.bridge.openHomeSettings() } } }
+        item(key = "reload") { AppRow(s, 1, "RELOAD", "UI", "UI を再読み込み", "表示がおかしい時に", arrow = "↻") { s.act.reloadUi() } }
         item(key = "note") {
-            BasicText("上部のアドレスバー（node://…）や画面左下の小さな「SAFE」タブを長押ししても、いつでもセーフモードに入れます（UI が固まっていても有効）。",
+            BasicText("画面が固まった時も、通知シェードの歯車 → アプリ → デフォルトのアプリ → ホームアプリ から元のランチャーに戻せます。",
                 style = BaseText.copy(fontSize = 10.sp, color = N.muted), modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp))
         }
     }

@@ -112,7 +112,7 @@ fun AppIcon(s: NodeState, a: App, size: Float, modifier: Modifier = Modifier, ra
 
 /**
  * node://path（遷移時に共通部分まで消してから新しいパスを 16ms/文字で打つ。打っている間だけキャレット）。
- * タップ → 概要 / 長押し → セーフモード（脱出経路）
+ * タップ → 概要
  */
 @Composable
 fun AddressBar(s: NodeState) {
@@ -137,7 +137,7 @@ fun AddressBar(s: NodeState) {
             .background(N.p(.55f))
             .border(1.dp, N.line)
             .drawBehind { drawRect(N.ink, size = Size(3.dp.toPx(), size.height)) }
-            .tap(s, onLong = { s.escapeToStock() }) { s.haptic(); nav.home() }
+            .tap(s) { s.haptic(); nav.home() }
             .padding(start = 11.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

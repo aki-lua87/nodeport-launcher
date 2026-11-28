@@ -5,17 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import net.akakitune87.consolelauncher.ui.NativeHost
@@ -23,7 +20,7 @@ import org.json.JSONObject
 
 /**
  * ホームランチャー本体。UI は Jetpack Compose + AGSL（ui/ パッケージ）。
- * 脱出経路（SAFE タブ・ウォッチドッグ・異常終了時のセーフモード）はここで持つ。
+ * ここではシステムのイベント（電池・画面・アプリの追加削除・共有）を UI へ渡す。
  */
 class HomeActivity : ComponentActivity() {
 
@@ -32,19 +29,10 @@ class HomeActivity : ComponentActivity() {
         const val EXTRA_RELOAD = "reload"
         const val EXTRA_SHARE_TEXT = "share_text"
         const val EXTRA_SHARE_SUBJECT = "share_subject"
-        /** UI がこの時間内に ready() を呼ばなければセーフモードへ */
-        private const val WATCHDOG_MS = 12_000L
-
-        /** UI の起動中フラグ（起動し切る前に落ちたら次回はセーフモードから） */
-        const val PREF_NATIVE_BOOTING = "nativeBooting"
-        /** UI が落ちた時の理由（次回起動時にセーフモードで表示） */
-        const val PREF_NATIVE_CRASH = "nativeCrash"
     }
 
     private lateinit var root: FrameLayout
     private var native: NativeHost? = null
-    /** 前回 UI が異常終了していたら、セーフモードから戻るまで UI を作らない（再起動ループ防止） */
-    private var holdUi = false
     lateinit var bridge: LauncherBridge
         private set
     lateinit var geo: GeoLocator
@@ -54,10 +42,6 @@ class HomeActivity : ComponentActivity() {
     private var uiReady = false
     private var insetsJson = JSONObject()
     val prefs by lazy { getSharedPreferences("console", MODE_PRIVATE)!! }
-
-    private val watchdog = Runnable {
-        if (!uiReady) goSafeMode("UI が ${WATCHDOG_MS / 1000} 秒以内に起動しませんでした")
-    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -85,18 +69,7 @@ class HomeActivity : ComponentActivity() {
         NotifService.home = java.lang.ref.WeakReference(this)
         geo = GeoLocator(this)
 
-        // 前回 UI が落ちていたら UI は作らずにセーフモードで理由を出す（セーフモードの「再読み込みして戻る」で復帰）
-        var crashReason: String? = null
-        val crash = prefs.getString(PREF_NATIVE_CRASH, null)
-        if (crash != null || prefs.getBoolean(PREF_NATIVE_BOOTING, false)) {
-            crashReason = "UI が異常終了しました\n" + (crash ?: "（起動中に終了）")
-            holdUi = true
-        }
-        prefs.edit().remove(PREF_NATIVE_CRASH).putBoolean(PREF_NATIVE_BOOTING, false).commit()
-        installCrashGuard()
-
-        if (!holdUi) createUi()
-        addSafeTab()
+        createUi()
         applySystemBars()
 
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -127,28 +100,6 @@ class HomeActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = emit("back", JSONObject())
         })
-
-        if (crashReason != null) goSafeMode(crashReason)
-    }
-
-    /**
-     * UI 実行中の未捕捉例外を記録してから既定の処理（プロセス終了）へ渡す。
-     * 次回起動時に記録を見てセーフモードを出す。
-     */
-    private fun installCrashGuard() {
-        val prev = Thread.getDefaultUncaughtExceptionHandler()
-        if (prev is CrashGuard) return
-        Thread.setDefaultUncaughtExceptionHandler(CrashGuard(applicationContext, prev))
-    }
-
-    private class CrashGuard(val ctx: Context, val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
-        override fun uncaughtException(t: Thread, e: Throwable) {
-            runCatching {
-                ctx.getSharedPreferences("console", MODE_PRIVATE).edit()
-                    .putString(PREF_NATIVE_CRASH, "${e.javaClass.simpleName}: ${e.message}".take(300)).commit()
-            }
-            prev?.uncaughtException(t, e)
-        }
     }
 
     private fun destroyUi() {
@@ -158,61 +109,16 @@ class HomeActivity : ComponentActivity() {
 
     /** UI を作る（既存の UI は破棄） */
     private fun createUi() {
-        holdUi = false
         uiReady = false
         destroyUi()
-        prefs.edit().putBoolean(PREF_NATIVE_BOOTING, true).commit()
         val host = NativeHost(this)
         root.addView(host.view, 0, FrameLayout.LayoutParams(-1, -1))
         native = host
-        main.removeCallbacks(watchdog)
-        main.postDelayed(watchdog, WATCHDOG_MS)
     }
 
     /** NativeHost が最初のフレームを描いた後に呼ぶ */
     fun onNativeFirstFrame() {
-        onUiReady()
-        // 起動直後の数秒を越えたら「起動中」フラグを外す（以降の異常終了は CrashGuard が記録）
-        main.postDelayed({ if (native != null) prefs.edit().putBoolean(PREF_NATIVE_BOOTING, false).apply() }, 3000)
-    }
-
-    /**
-     * 画面左下の小さな「SAFE」タブ（ネイティブ View）。
-     * UI が固まっていても反応するよう UI の上に重ねている。長押しでセーフモード。
-     */
-    private fun addSafeTab() {
-        val tab = TextView(this).apply {
-            text = "SAFE"
-            textSize = 9f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            // 明るい背景でも暗い背景でも読める中間色
-            setTextColor(Color.argb(190, 120, 150, 145))
-            setBackgroundColor(Color.argb(60, 128, 128, 128))
-            gravity = Gravity.CENTER
-            setPadding(dp(6), dp(3), dp(6), dp(3))
-            isLongClickable = true
-            setOnLongClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                goSafeMode(null)
-                true
-            }
-        }
-        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START)
-        root.addView(tab, lp)
-        tab.setOnApplyWindowInsetsListener { v, insets ->
-            val s = insets.getInsets(WindowInsets.Type.systemBars())
-            (v.layoutParams as FrameLayout.LayoutParams).apply {
-                bottomMargin = s.bottom + dp(2)
-                leftMargin = s.left + dp(2)
-            }
-            v.requestLayout()
-            insets
-        }
-    }
-
-    fun onUiReady() {
         uiReady = true
-        main.removeCallbacks(watchdog)
         pendingShare?.let { emit("share", it); pendingShare = null }
     }
 
@@ -230,15 +136,6 @@ class HomeActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == GeoLocator.REQ_LOCATION) {
             geo.onPermissionResult(grantResults.any { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
-        }
-    }
-
-    fun goSafeMode(reason: String?) {
-        main.post {
-            startActivity(Intent(this, SafeModeActivity::class.java).apply {
-                if (reason != null) putExtra(SafeModeActivity.EXTRA_REASON, reason)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
         }
     }
 
@@ -272,7 +169,6 @@ class HomeActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // セーフモード後のホームボタンもここに来る（異常終了で UI を止めていた時はここで作り直す）
         if (intent.getBooleanExtra(EXTRA_RELOAD, false) || native == null) {
             createUi()
             handleShare(intent)
@@ -287,7 +183,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (native == null && !holdUi) createUi()
+        if (native == null) createUi()
         emit("visibility", JSONObject().put("visible", true))
     }
 
@@ -297,13 +193,10 @@ class HomeActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // ここまで来たなら UI は起動途中で落ちてはいない
-        if (native != null) prefs.edit().putBoolean(PREF_NATIVE_BOOTING, false).apply()
         super.onStop()
     }
 
     override fun onDestroy() {
-        main.removeCallbacks(watchdog)
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         destroyUi()
         bridge.shutdown()
@@ -315,5 +208,4 @@ class HomeActivity : ComponentActivity() {
         else registerReceiver(receiver, f)
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
