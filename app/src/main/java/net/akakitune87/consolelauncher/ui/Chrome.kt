@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // ---------------------------------------------------------------- 共通
@@ -197,12 +198,66 @@ private fun Dock(s: NodeState) {
     var dragDx by remember { mutableStateOf(0f) }
     /** 各アイコンの x 位置（並べ替えで隣と入れ替える距離） */
     val xs = remember { HashMap<String, Float>() }
-    Row(
+    // ---- 左右スワイプで切り替える 3 枚のパネル: [-1 最近使った] [0 ドック] [+1 最近入れた]
+    // pos = パネル位置（px）。ドラッグ中は指に付いて動き、離すと一番近いパネルへ寄る
+    val pos = remember { androidx.compose.animation.core.Animatable(0f) }
+    var width by remember { mutableStateOf(1f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(s.dockPanel, width) {
+        val target = s.dockPanel * width
+        if (pos.value != target) pos.animateTo(target, tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(.22f, .8f, .24f, 1f)))
+    }
+    Box(
         Modifier.padding(top = 6.dp).fillMaxWidth()
             .glow(N.c(.5f), 18f, edit)
             .clip(shape).background(N.d(.86f))
             .drawBehind { drawOutlineStroke(this, shape, if (edit) N.ink else N.i(.3f)) }
-            .then(if (edit) Modifier.navBlocker(s, "*", null) else Modifier)
+            // ドックの上で始まったスワイプはノード移動にしない（パネル切替・並べ替えに使う）
+            .navBlocker(s, "*", null, horizontalOnly = !edit)
+            .onGloballyPositioned { width = it.size.width.toFloat().coerceAtLeast(1f) }
+            .then(if (edit) Modifier else Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val start = down.position; val t0 = down.uptimeMillis
+                    val base = s.dockPanel * width
+                    var mode = 0
+                    var last = start
+                    while (true) {
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        last = ch.position
+                        val d = ch.position - start
+                        if (mode == 0 && d.getDistance() > viewConfiguration.touchSlop) mode = if (kotlin.math.abs(d.x) > kotlin.math.abs(d.y)) 1 else -1
+                        if (mode == 1) {
+                            ch.consume()
+                            // 端のパネルより先へはゴムのように少しだけ
+                            var dx = d.x
+                            if ((s.dockPanel == -1 && dx > 0) || (s.dockPanel == 1 && dx < 0)) dx *= .3f
+                            scope.launch { pos.snapTo(base - dx) }
+                        }
+                        if (!ch.pressed) break
+                    }
+                    if (mode != 1) return@awaitEachGesture
+                    val dx = last.x - start.x
+                    val dist = kotlin.math.abs(dx) / density
+                    val fling = dist > 30 && dist / maxOf(SystemClock.uptimeMillis() - t0, 1) > .5f
+                    val next = if (dist > 60 || fling) (s.dockPanel - kotlin.math.sign(dx).toInt()).coerceIn(-1, 1) else s.dockPanel
+                    if (next != s.dockPanel) { s.dockPanel = next; s.haptic(); s.log("DOCK", when (next) { -1 -> "RECENT"; 1 -> "NEW"; else -> "MAIN" }) }
+                    else scope.launch { pos.animateTo(next * width, tween(250)) }
+                }
+            }),
+    ) {
+        // 左: 最近使った（起動履歴）/ 右: 最近入れた（インストール日時の新しい順、ショートカットは除く）
+        val recentApps = s.recent.mapNotNull { s.byKey[it] }.take(5)
+        val newApps = remember(s.apps) { s.apps.filter { !it.shortcut }.sortedByDescending { it.installed }.take(5) }
+        DockPanel(s, Modifier.graphicsLayer { translationX = -width - pos.value }, "RECENT", "最近使った", recentApps)
+        DockPanel(s, Modifier.graphicsLayer { translationX = width - pos.value }, "NEW", "最近入れた", newApps)
+        // ページ位置の目印（3 つの点）
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (i in -1..1) Box(Modifier.size(4.dp).background(if (i == s.dockPanel) N.ink else N.i(.25f)))
+        }
+    Row(
+        Modifier.fillMaxWidth().graphicsLayer { translationX = -pos.value }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
@@ -256,6 +311,35 @@ private fun Dock(s: NodeState) {
         if (edit) {
             Box(Modifier.background(N.ink).tap(s) { s.dockEdit = false }.padding(8.dp)) {
                 BasicText("DONE", style = mono(10f, N.paper, bold = true).copy(shadow = null))
+            }
+        }
+    }
+    }
+}
+
+/** ドックの左右のパネル（最近使った / 最近入れた）。タップで起動、長押しでいつものメニュー */
+@Composable
+private fun DockPanel(s: NodeState, m: Modifier, en: String, jp: String, apps: List<App>) {
+    Row(
+        m.fillMaxWidth().padding(start = 4.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 縦書きの見出し
+        Column(Modifier.verticalText(-90f), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(en, style = cond(9f, N.ink, spacing = .2f).copy(shadow = null))
+            BasicText(jp, style = BaseText.copy(fontSize = androidx.compose.ui.unit.TextUnit(7f, androidx.compose.ui.unit.TextUnitType.Sp), color = N.muted, shadow = null))
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            if (apps.isEmpty()) BasicText("まだありません", style = mono(10f, N.mint2).copy(shadow = null), modifier = Modifier.padding(vertical = 14.dp).graphicsLayer { alpha = .7f })
+            for (a in apps) androidx.compose.runtime.key(a.key) {
+                Column(
+                    Modifier.width(54.dp).tap(s, onLong = { s.appSheet(a) }) { s.launch(a) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AppIcon(s, a, 42f)
+                    BasicText(a.label, style = BaseText.copy(fontSize = androidx.compose.ui.unit.TextUnit(8.5f, androidx.compose.ui.unit.TextUnitType.Sp), color = N.mint2, shadow = null), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

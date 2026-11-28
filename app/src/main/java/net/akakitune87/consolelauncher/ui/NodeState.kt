@@ -56,7 +56,10 @@ class NodeState(val act: HomeActivity) {
     var byKey by mutableStateOf(emptyMap<String, App>()); private set
     var dock by mutableStateOf(emptyList<String>())
     var folders by mutableStateOf(emptyList<Prefs.Folder>())
-    private var recent = emptyList<String>()
+    /** 起動履歴（新しい順、最大 12。WebView 版と同じ "recent"） */
+    var recent by mutableStateOf(emptyList<String>()); private set
+    /** ドックのパネル: -1 最近使った / 0 ドック / +1 最近入れた */
+    var dockPanel by mutableStateOf(0)
 
     // ---- 端末 ----
     var battery by mutableStateOf<Battery?>(null)
@@ -223,6 +226,7 @@ class NodeState(val act: HomeActivity) {
 
     fun setDockEditMode(on: Boolean) {
         dockEdit = on
+        if (on) dockPanel = 0
         if (on) { toast("ドラッグで並べ替え → DONE"); log("DOCK_EDIT", "ON") }
     }
 

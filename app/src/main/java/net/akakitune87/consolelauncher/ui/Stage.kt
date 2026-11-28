@@ -109,6 +109,7 @@ class Nav(private val s: NodeState) {
         val cur = NODES[current]!!
         if (id == current) { drag = Offset.Zero; dragTarget = null; return }
         if (s.dockEdit && id != "overview") s.dockEdit = false
+        if (id != "overview") s.dockPanel = 0
         val dx = sign((to.x - cur.x).toFloat()).toInt()
         val dy = sign((to.y - cur.y).toFloat()).toInt()
         // 遷移中にさらに移動した時は、現在ページの今の位置から続ける
@@ -151,7 +152,7 @@ class Nav(private val s: NodeState) {
 
     /** ホームボタン: すべて閉じて概要へ */
     fun home() {
-        s.closeSheet(); s.dockEdit = false; s.query = ""
+        s.closeSheet(); s.dockEdit = false; s.query = ""; s.dockPanel = 0
         if (current != "overview") go("overview")
     }
 
@@ -173,15 +174,15 @@ class Nav(private val s: NodeState) {
 
     // ---- スクロール領域（縦スワイプはスクロールが端にある時だけノード移動） ----
     /** block=false: 縦スクロール領域 / block=true: ここで始まったスワイプはノード移動にしない（横スクロール中のチップ列・入力欄・ドック編集） */
-    private class Scroller(val page: String, val coords: () -> LayoutCoordinates?, val state: ScrollableState?, val block: Boolean)
+    private class Scroller(val page: String, val coords: () -> LayoutCoordinates?, val state: ScrollableState?, val block: Boolean, val hOnly: Boolean = false)
     private val scrollers = HashMap<Any, Scroller>()
-    fun register(key: Any, page: String, coords: () -> LayoutCoordinates?, state: ScrollableState?, block: Boolean = false) { scrollers[key] = Scroller(page, coords, state, block) }
+    fun register(key: Any, page: String, coords: () -> LayoutCoordinates?, state: ScrollableState?, block: Boolean = false, hOnly: Boolean = false) { scrollers[key] = Scroller(page, coords, state, block, hOnly) }
     fun unregister(key: Any) { scrollers.remove(key) }
     private fun hit(sc: Scroller, p: Offset) = (sc.page == current || sc.page == "*") &&
         sc.coords()?.takeIf { it.isAttached }?.boundsInRoot()?.contains(p) == true
     fun scrollerAt(p: Offset): ScrollableState? = scrollers.values.firstOrNull { !it.block && hit(it, p) }?.state
-    fun blockedAt(p: Offset): Boolean = scrollers.values.any { sc ->
-        sc.block && hit(sc, p) && (sc.state == null || sc.state.canScrollForward || sc.state.canScrollBackward)
+    fun blockedAt(p: Offset, horizontal: Boolean = false): Boolean = scrollers.values.any { sc ->
+        sc.block && sc.hOnly == horizontal && hit(sc, p) && (sc.state == null || sc.state.canScrollForward || sc.state.canScrollBackward)
     }
 }
 
@@ -198,10 +199,10 @@ fun Modifier.navScroller(s: NodeState, page: String, state: ScrollableState): Mo
 
 /** ここで始まったスワイプではノード移動しない領域（state があれば、それがスクロールできる時だけ） */
 @Composable
-fun Modifier.navBlocker(s: NodeState, page: String, state: ScrollableState?): Modifier {
+fun Modifier.navBlocker(s: NodeState, page: String, state: ScrollableState?, horizontalOnly: Boolean = false): Modifier {
     val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    DisposableEffect(page, state) {
-        s.nav.register(holder, page, { holder[0] }, state, block = true)
+    DisposableEffect(page, state, horizontalOnly) {
+        s.nav.register(holder, page, { holder[0] }, state, block = true, hOnly = horizontalOnly)
         onDispose { s.nav.unregister(holder) }
     }
     return this.onGloballyPositioned { holder[0] = it }
@@ -224,6 +225,8 @@ fun Modifier.nodeGestures(s: NodeState): Modifier = this.pointerInput(Unit) {
         val scroller = nav.scrollerAt(start)
         // シート表示中・入力欄やドック編集の上では奪わない
         val blocked = s.sheet != null || nav.blockedAt(start)
+        // ドック: 横スワイプはパネル切替に使うのでノード移動にしない（縦は通す）
+        val blockedH = nav.blockedAt(start, horizontal = true)
         var mode = 0 // 0 未定 / 1 パン / -1 何もしない
         var target: String? = null
         var dir = 0 to 0
@@ -237,7 +240,7 @@ fun Modifier.nodeGestures(s: NodeState): Modifier = this.pointerInput(Unit) {
                 mode = -1
                 // 斜めに振れても、大きい方の軸として扱う。指と逆方向へカメラが進む
                 val (fx, fy) = if (abs(d.x) > abs(d.y)) sign(d.x).toInt() to 0 else 0 to sign(d.y).toInt()
-                val nb = if (blocked) null else nav.neighbor(nav.current, -fx, -fy)
+                val nb = if (blocked || (fx != 0 && blockedH)) null else nav.neighbor(nav.current, -fx, -fy)
                 if (nb != null) {
                     var ok = true
                     if (fx == 0 && scroller != null) {
