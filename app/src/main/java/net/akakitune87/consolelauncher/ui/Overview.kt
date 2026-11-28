@@ -265,7 +265,7 @@ private fun DrawScope.text(tm: androidx.compose.ui.text.TextMeasurer, s: String,
 
 // ---------------------------------------------------------------- 通知（概要の下段）
 
-/** 概要の下段: 最新 5 件だけ（スクロールなし）。見出しのタップで ↙ NOTIFY（全件）へ */
+/** 概要の下段: 最新 5 件だけ（スクロールなし）。見出しのタップで ↖ NOTIFY（全件）へ */
 @Composable
 private fun NotifSection(s: NodeState, modifier: Modifier) {
     val minute by remember { derivedStateOf { s.now / 60000 } }
@@ -280,7 +280,7 @@ private fun NotifSection(s: NodeState, modifier: Modifier) {
             BasicText("通知", style = mono(9f, N.muted, spacing = .05f))
             Box(Modifier.weight(1f).height(1.dp).background(N.line))
             if (s.notifAccess && s.notifs.isNotEmpty()) {
-                BasicText("↙ ${s.notifs.size}", style = mono(11f, N.hi))
+                BasicText(s.notifs.size.toString(), style = mono(11f, N.hi))
                 ClearButton(s)
             }
         }
@@ -315,7 +315,7 @@ private fun AllowBox(s: NodeState) {
     }
 }
 
-// ---------------------------------------------------------------- [-1,+1] NOTIFY: 通知の履歴（最新 100 件）
+// ---------------------------------------------------------------- [-1,-1] NOTIFY: 通知の履歴（最新 100 件）
 
 @Composable
 fun NotifyPage(s: NodeState) {

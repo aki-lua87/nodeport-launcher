@@ -87,8 +87,7 @@ class Nav(private val s: NodeState) {
     fun neighbor(id: String, sx: Int, sy: Int): String? {
         if (abs(sx) + abs(sy) != 1) return null
         val n = NODES[id] ?: return null
-        if (n.id == "notify") return null // タップ専用ノード（戻るキー・アドレスバーで概要へ）
-        val nb = NODES.values.firstOrNull { it.x == n.x + sx && it.y == n.y + sy && it.id != "notify" } ?: return null
+        val nb = NODES.values.firstOrNull { it.x == n.x + sx && it.y == n.y + sy } ?: return null
         if (nb.id == "folder" && s.folders.isEmpty()) return null
         return nb.id
     }

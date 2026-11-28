@@ -41,8 +41,8 @@ val NODES = listOf(
     Node("settings", -2, 0, "CONFIG", "設定", "sys/config", "device", floatArrayOf(0f, 0f, 1f, 0f)),
     Node("folders", 1, 0, "STACKS", "フォルダ", "stack", "overview", floatArrayOf(0f, 0f, 0f, 1f)),
     Node("folder", 2, 0, "STACK", "フォルダ", "stack/*", "folders", floatArrayOf(0f, 0f, .35f, 1f)),
-    // 概要の左下。スワイプの隣接には入れず、概要の NOTIFY 見出し・左下のリングのタップで斜めに移動する
-    Node("notify", -1, 1, "NOTIFY", "通知", "notify", "overview", floatArrayOf(.4f, 0f, .3f, 0f)),
+    // 概要の左上（DEVICE の上・GEO の左）。スワイプでも行け、概要の NOTIFY 見出し・通知数のリングのタップでは斜めに移動する
+    Node("notify", -1, -1, "NOTIFY", "通知", "notify", "overview", floatArrayOf(.4f, 0f, .3f, 0f)),
 ).associateBy { it.id }
 
 /**
