@@ -151,11 +151,6 @@ fun SettingsPage(s: NodeState) {
         contentPadding = PaddingValues(start = 2.dp, end = 4.dp, bottom = 18.dp)) {
         item(key = "head") { PageHead("NODE://SYS/CONFIG", "設定", "SYSTEM LINKS · LAUNCHER CONFIG") }
         item(key = "l") { SecHead("LAUNCHER", "このランチャー", top = 2.dp) }
-        item(key = "ui") {
-            Opt(s, "UI", "WebView 版 ⇄ ネイティブ版（テーマは WebView 版で）", listOf("web" to "WEB", "native" to "NATIVE"), "native") { v ->
-                if (v == "web") { s.haptic("confirm"); s.act.setUiMode("web") }
-            }
-        }
         item(key = "fx") {
             Opt(s, "背景エフェクト", "LOW ほど電池にやさしい", listOf("high" to "HIGH", "mid" to "MID", "low" to "LOW", "off" to "OFF"), s.fx) { v ->
                 s.fx = v; s.prefs.putStr("fx", v); s.log("FX", v.uppercase())

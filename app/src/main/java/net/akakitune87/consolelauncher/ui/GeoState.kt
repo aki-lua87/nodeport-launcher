@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 /**
  * 位置情報ランチャー（↑ GEO / ↑↑ PLACES）の状態と処理（app.js の GEO 部分の移植）。
  * 位置は GEO に入った時・RESCAN・登録時にだけ 1 回取得（GeoLocator → "location" イベント）。
- * 登録は SharedPreferences "places"（WebView 版と同じ JSON 配列）。未知のキーもそのまま残す。
+ * 登録は SharedPreferences "places"（JSON 配列）。未知のキーもそのまま残す。
  */
 class GeoState(private val s: NodeState) {
 

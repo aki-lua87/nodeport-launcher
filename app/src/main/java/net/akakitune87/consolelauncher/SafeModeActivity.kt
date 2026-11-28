@@ -18,7 +18,7 @@ import android.widget.Toast
 
 /**
  * 脱出用のセーフモード画面。
- * WebView・JS・外部ライブラリを一切使わず、素の View だけで組んでいるので
+ * Compose・外部ライブラリを一切使わず、素の View だけで組んでいるので
  * コンソール UI が壊れていてもここは必ず動く。
  */
 class SafeModeActivity : Activity() {
@@ -78,11 +78,6 @@ class SafeModeActivity : Activity() {
             })
         }
 
-        col.addView(header("UI を選んで戻る"))
-        val cur = getSharedPreferences("console", MODE_PRIVATE).getString(HomeActivity.PREF_UI, "native")
-        col.addView(button((if (cur == "web") "● " else "") + "WebView UI で起動（旧版・HTML）") { relaunch("web") })
-        col.addView(button((if (cur == "native") "● " else "") + "ネイティブ UI で起動（標準）") { relaunch("native") })
-
         col.addView(header("その他"))
         col.addView(button("今の UI を再読み込みして戻る") {
             startActivity(Intent(this, HomeActivity::class.java).apply {
@@ -111,14 +106,6 @@ class SafeModeActivity : Activity() {
         setContentView(ScrollView(this).apply {
             addView(col, MATCH_PARENT, WRAP_CONTENT)
         })
-    }
-
-    private fun relaunch(ui: String) {
-        startActivity(Intent(this, HomeActivity::class.java).apply {
-            putExtra(HomeActivity.EXTRA_UI, ui)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        })
-        finish()
     }
 
     private fun openHomeSettings() {

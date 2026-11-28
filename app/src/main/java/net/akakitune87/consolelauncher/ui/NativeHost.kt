@@ -135,14 +135,11 @@ fun StubPage(s: NodeState, id: String) {
     val n = NODES[id]!!
     val title = if (id == "folder") s.nav.curFolder()?.name ?: n.jp else n.jp
     Column(Modifier.fillMaxSize()) {
-        PageHead("NODE://" + s.nav.pathOf(id).uppercase(), title, "NOT PORTED YET · ネイティブ版は移植中")
+        PageHead("NODE://" + s.nav.pathOf(id).uppercase(), title, "NOT AVAILABLE")
         BasicText(
-            "このノードはまだネイティブ版に移植していません。\nWebView 版に切り替えると今まで通り使えます。",
+            "このノードは表示できません。",
             style = BaseText.copy(color = N.hi, fontSize = 12.sp), modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         )
-        StubButton(s, "WEB", "UI", "WebView UI に切り替え", "従来版（設定 → NATIVE でまた戻せます）") {
-            s.haptic("confirm"); s.act.setUiMode("web")
-        }
         if (id == "settings") {
             StubButton(s, "RETURN", "SAFE MODE", "普段のランチャーに戻す", "ネイティブのセーフモード画面を開く", danger = true) { s.escapeToStock() }
         }

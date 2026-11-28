@@ -17,7 +17,7 @@ import net.akakitune87.consolelauncher.R
 
 /**
  * NODE テーマのデザイントークン（style.css の html[data-theme="node"] から）。
- * CSS の px はそのまま dp / sp として扱う（WebView も 1 CSS px = 1 dp）。
+ * CSS の px はそのまま dp / sp として扱う。
  */
 object N {
     // --c-rgb / --i-rgb / --p-rgb / --m-rgb / --ml-rgb / --d-rgb

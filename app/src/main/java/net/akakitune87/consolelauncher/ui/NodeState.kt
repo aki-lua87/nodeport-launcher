@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 
-/** WebView（Chrome）の localeCompare(..., 'ja') と同じ並び: 英字 → かな → 漢字（端末の ICU の ja はかなが先なので英字を先頭に） */
+/** 並び順: 英字 → かな → 漢字（端末の ICU の ja はかなが先なので英字を先頭に） */
 private val appCollator: java.util.Comparator<Any> = android.icu.text.Collator.getInstance(android.icu.util.ULocale.JAPANESE).apply {
     setReorderCodes(android.icu.lang.UScript.LATIN)
 }
@@ -46,7 +46,7 @@ val NODES = listOf(
 ).associateBy { it.id }
 
 /**
- * ネイティブ UI の状態一式。データは HomeActivity の LauncherBridge（WebView 版と共通）から取る。
+ * ネイティブ UI の状態一式。データは HomeActivity の LauncherBridge から取る。
  * イベントは HomeActivity.emit() → NativeHost → onEvent() で届く（すべてメインスレッド）。
  */
 class NodeState(val act: HomeActivity) {
@@ -58,7 +58,7 @@ class NodeState(val act: HomeActivity) {
     var byKey by mutableStateOf(emptyMap<String, App>()); private set
     var dock by mutableStateOf(emptyList<String>())
     var folders by mutableStateOf(emptyList<Prefs.Folder>())
-    /** 起動履歴（新しい順、最大 12。WebView 版と同じ "recent"） */
+    /** 起動履歴（新しい順、最大 12。キー "recent"） */
     var recent by mutableStateOf(emptyList<String>()); private set
     /** ドックのパネル: -1 最近使った / 0 ドック / +1 最近入れた */
     var dockPanel by mutableStateOf(0)

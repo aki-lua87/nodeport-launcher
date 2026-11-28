@@ -44,7 +44,7 @@ android {
 }
 
 dependencies {
-    // ネイティブ UI（Compose + AGSL）。WebView 版 UI は assets/www のまま併存。
+    // UI（Compose + AGSL）
     val bom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(bom)
     implementation("androidx.compose.ui:ui")

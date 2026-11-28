@@ -7,7 +7,7 @@ import org.json.JSONTokener
 
 /**
  * SharedPreferences "console" の読み書き。
- * WebView 版（bridge.js）が JSON.stringify した文字列で保存しているので、ここも同じ JSON 表現を使う。
+ * 値は JSON 表現の文字列で保存する（旧 WebView 版の保存データと互換）。
  * 例: fx = "\"mid\"", haptics = "true", geoRadius = "500", dock = "[\"pkg/cls\",...]"
  */
 class Prefs(private val sp: SharedPreferences) {

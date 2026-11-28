@@ -46,8 +46,8 @@
         </activity>
 
         <!--
-            脱出用セーフモード（WebView を一切使わないネイティブ画面）。
-            ・コンソール UI のルートメニュー「RETURN TO STOCK」
+            脱出用セーフモード（Compose を使わない素の View の画面）。
+            ・設定ノードの「RETURN / SAFE MODE」、アドレスバーの長押し
             ・画面左下の SAFE タブを長押し
             ・UI が読み込めない / 固まった時は自動で表示
             ・adb shell am start -n net.akakitune87.consolelauncher/.SafeModeActivity

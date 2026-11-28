@@ -22,35 +22,25 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceResponse
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/**
- * JS から `window.AndroidBridge.xxx()` で呼ばれる窓口。
- * 戻り値はすべて JSON 文字列（JS 側の bridge.js がパースする）。
- *
- * ※ 将来 Compose 版に移行するときは、このクラスのデータ取得部分をそのまま流用できるよう
- *   「データを返すだけ」に留めている。
- */
 private const val SC_PREFIX = "sc_"
 private val SAFE_ID = Regex("[A-Za-z0-9_-]+")
 
+/**
+ * ネイティブ UI（ui/）が使うデータ取得・起動まわりの窓口。
+ * 一覧などは JSON 文字列で返す（NodeState 側でパースする）。
+ */
 class LauncherBridge(private val act: HomeActivity) {
 
     private val pm = act.packageManager
     private val prefs = act.getSharedPreferences("console", Context.MODE_PRIVATE)
-    private val iconCache = ConcurrentHashMap<String, ByteArray>()
     private val worker = Executors.newSingleThreadExecutor()
 
     // ---------- アプリ ----------
 
-    @JavascriptInterface
     fun getApps(): String {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val arr = JSONArray()
@@ -104,12 +94,10 @@ class LauncherBridge(private val act: HomeActivity) {
     }
 
     /** ショートカットのピン留めを外す（＝ APPS 一覧から消える） */
-    @JavascriptInterface
     fun unpinShortcut(pkg: String, cls: String): Boolean = try {
         val id = decId(cls)
         val rest = pinnedShortcuts(pkg).map { it.id }.filter { it != id }
         la.pinShortcuts(pkg, rest, user)
-        iconCache.remove("$pkg/$cls")
         true
     } catch (e: Exception) { Log.w(HomeActivity.TAG, "unpin", e); false }
 
@@ -125,7 +113,6 @@ class LauncherBridge(private val act: HomeActivity) {
     }
     init { runCatching { la.registerCallback(shortcutCallback, android.os.Handler(android.os.Looper.getMainLooper())) } }
 
-    @JavascriptInterface
     fun launchApp(pkg: String, cls: String): Boolean = try {
         if (cls.startsWith(SC_PREFIX)) la.startShortcut(pkg, decId(cls), null, null, user)
         else act.startActivity(Intent(Intent.ACTION_MAIN).apply {
@@ -140,30 +127,24 @@ class LauncherBridge(private val act: HomeActivity) {
     }
 
     /** パッケージ名でアプリを起動（インストールされていなければ false） */
-    @JavascriptInterface
     fun launchPackage(pkg: String): Boolean {
         val i = pm.getLaunchIntentForPackage(pkg) ?: return false
         return start(i.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
     }
 
-    @JavascriptInterface
     fun openAlarms() = start(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))
 
-    @JavascriptInterface
     fun openCalendarView(): Boolean = start(
         Intent(Intent.ACTION_VIEW, android.provider.CalendarContract.CONTENT_URI.buildUpon()
             .appendPath("time").appendPath(System.currentTimeMillis().toString()).build())
     )
 
-    @JavascriptInterface
     fun openAppInfo(pkg: String) = start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
 
-    @JavascriptInterface
     fun uninstallApp(pkg: String) = start(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
 
     // ---------- 設定・システム ----------
 
-    @JavascriptInterface
     fun openSettings(key: String): Boolean {
         val action = when (key) {
             "wifi" -> Settings.ACTION_WIFI_SETTINGS
@@ -186,7 +167,6 @@ class LauncherBridge(private val act: HomeActivity) {
     }
 
     /** 通知シェードを下ろす（非公開 API なので失敗しても無視） */
-    @JavascriptInterface
     fun expandNotifications() {
         try {
             val sb = act.getSystemService("statusbar")
@@ -196,49 +176,21 @@ class LauncherBridge(private val act: HomeActivity) {
         }
     }
 
-    @JavascriptInterface
     fun openUrl(url: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     // ---------- 脱出・制御 ----------
 
-    @JavascriptInterface
-    fun openSafeMode() = act.goSafeMode(null)
-
-    @JavascriptInterface
     fun openHomeSettings() = openSettings("home")
-
-    @JavascriptInterface
-    fun reload() { act.reloadUi() }
-
-    /** UI の切り替え: "web"（この WebView 版）/ "native"（Compose 版） */
-    @JavascriptInterface
-    fun setUiMode(mode: String) { act.setUiMode(mode) }
-
-    /** UI の起動完了通知（ウォッチドッグ解除） */
-    @JavascriptInterface
-    fun ready() = act.runOnUiThread { act.onUiReady() }
-
-    @JavascriptInterface
-    fun haptic(kind: String) { act.haptic(kind) }
-
-    /** "cyber"(ダーク) / "mint"(ライト) に合わせてシステムバーと下地色を切り替え */
-    @JavascriptInterface
-    fun setTheme(name: String) { act.applyTheme(name) }
-
-    @JavascriptInterface
-    fun log(msg: String) { Log.i(HomeActivity.TAG, "[ui] $msg") }
 
     // ---------- 位置情報ランチャー ----------
 
     /** 現在地を 1 回取得（結果は "location" イベント） */
-    @JavascriptInterface
     fun fetchLocation() { act.geo.fetch() }
 
     /**
      * URL の favicon を Google の favicon サービスから取得して端末に保存（"favicon" イベントで通知）。
-     * 一度保存したものは /fav/{id} から配信し、再取得しない。
+     * 一度保存したもの（files/fav/{id}.png）は再取得しない。
      */
-    @JavascriptInterface
     fun fetchFavicon(id: String, url: String) {
         worker.execute {
             var ok = false
@@ -262,22 +214,12 @@ class LauncherBridge(private val act: HomeActivity) {
         }
     }
 
-    @JavascriptInterface
     fun deleteFavicon(id: String) { if (id.matches(SAFE_ID)) favFile(id).delete() }
 
     private fun favFile(id: String) = java.io.File(act.filesDir, "fav/$id.png")
 
-    // ---------- 保存 ----------
-
-    @JavascriptInterface
-    fun getPref(key: String): String? = prefs.getString(key, null)
-
-    @JavascriptInterface
-    fun setPref(key: String, value: String) { prefs.edit().putString(key, value).apply() }
-
     // ---------- 端末情報 ----------
 
-    @JavascriptInterface
     fun getDeviceInfo(): String {
         val o = JSONObject()
         o.put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -331,7 +273,6 @@ class LauncherBridge(private val act: HomeActivity) {
     private val notifComponent get() = ComponentName(act, NotifService::class.java)
 
     /** {access, list:[...]}。list は届いた順の履歴（最新 100 件、active=まだ通知シェードにある） */
-    @JavascriptInterface
     fun getNotifications(): String {
         val nm = act.getSystemService(android.app.NotificationManager::class.java)
         val access = nm.isNotificationListenerAccessGranted(notifComponent)
@@ -343,7 +284,6 @@ class LauncherBridge(private val act: HomeActivity) {
             .toString()
     }
 
-    @JavascriptInterface
     fun openNotification(id: String): Boolean {
         val svc = NotifService.get()
         if (svc != null) return svc.open(id) { pkg -> launchPackage(pkg) }
@@ -351,26 +291,22 @@ class LauncherBridge(private val act: HomeActivity) {
         return launchPackage(h.optString("pkg"))
     }
 
-    @JavascriptInterface
     fun dismissNotification(id: String) {
         val svc = NotifService.get()
         if (svc != null) svc.dismiss(id) else { NotifService.remove(act, id); NotifService.changed() }
     }
 
-    @JavascriptInterface
     fun dismissAllNotifications() {
         val svc = NotifService.get()
         if (svc != null) svc.dismissAll() else { NotifService.clear(act); NotifService.changed() }
     }
 
-    @JavascriptInterface
     fun openNotificationAccess(): Boolean =
         start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, notifComponent.flattenToString()))
             || start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
     /** 概要画面の通信速度表示用（2 秒ごとに呼ばれる軽い版） */
-    @JavascriptInterface
     fun getNetInfo(): String = JSONObject()
         .put("network", networkJson())
         .put("rx", TrafficStats.getTotalRxBytes())
@@ -414,53 +350,6 @@ class LauncherBridge(private val act: HomeActivity) {
             .put("metered", cm.isActiveNetworkMetered)
     }
 
-    // ---------- WebView へのファイル配信 ----------
-
-    /**
-     * https://appassets.androidplatform.net/ 配下のリクエストを処理する。
-     *  /www/...            → assets/www/ の静的ファイル
-     *  /icon/{pkg}/{cls}   → アプリアイコン PNG
-     */
-    fun serve(url: Uri): WebResourceResponse? {
-        val path = url.path ?: return null
-        return try {
-            when {
-                path.startsWith("/icon/") -> {
-                    val seg = url.pathSegments
-                    if (seg.size < 3) return notFound()
-                    val png = icon(seg[1], seg[2]) ?: return notFound()
-                    WebResourceResponse("image/png", null, ByteArrayInputStream(png)).apply {
-                        responseHeaders = mapOf("Cache-Control" to "max-age=86400")
-                    }
-                }
-                path.startsWith("/fav/") -> {
-                    val id = url.lastPathSegment ?: return notFound()
-                    if (!id.matches(SAFE_ID)) return notFound()
-                    val f = favFile(id)
-                    if (!f.exists()) return notFound()
-                    WebResourceResponse("image/png", null, f.inputStream())
-                }
-                path.startsWith("/www/") -> {
-                    val asset = path.removePrefix("/")
-                    WebResourceResponse(mime(asset), "utf-8", act.assets.open(asset))
-                }
-                else -> notFound()
-            }
-        } catch (e: Exception) {
-            notFound()
-        }
-    }
-
-    private fun icon(pkg: String, cls: String): ByteArray? {
-        val key = "$pkg/$cls"
-        iconCache[key]?.let { return it }
-        val bmp = iconBitmap(pkg, cls, 144) ?: return null
-        val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        bmp.recycle()
-        return out.toByteArray().also { iconCache[key] = it }
-    }
-
     /** アプリ / ピン留めショートカットのアイコンを Bitmap で（ネイティブ UI 用。キャッシュは呼び出し側） */
     fun iconBitmap(pkg: String, cls: String, size: Int): Bitmap? {
         val d = if (cls.startsWith(SC_PREFIX)) {
@@ -478,28 +367,9 @@ class LauncherBridge(private val act: HomeActivity) {
         return bmp
     }
 
-    fun invalidateIcons() = iconCache.clear()
-
     fun shutdown() {
         worker.shutdownNow()
         runCatching { la.unregisterCallback(shortcutCallback) }
-    }
-
-    private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, ByteArrayInputStream(ByteArray(0)))
-
-    private fun mime(p: String) = when (p.substringAfterLast('.').lowercase()) {
-        "html" -> "text/html"
-        "js", "mjs" -> "text/javascript"
-        "css" -> "text/css"
-        "json" -> "application/json"
-        "svg" -> "image/svg+xml"
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        "webp" -> "image/webp"
-        "woff2" -> "font/woff2"
-        "ttf" -> "font/ttf"
-        "glsl", "txt" -> "text/plain"
-        else -> "application/octet-stream"
     }
 
     private fun categoryName(c: Int) = when (c) {
