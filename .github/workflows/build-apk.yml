@@ -3,7 +3,8 @@
 # - v* タグの push: GitHub Releases に APK を添付する
 #
 # 署名: リポジトリの Secrets「DEBUG_KEYSTORE_BASE64」（開発 PC の ~/.android/debug.keystore を base64 にしたもの）を
-# ランナーの既定のデバッグ鍵の場所に置く。PC からのインストールと同じ鍵になるので、上書き更新ができる。
+# 復元し、環境変数 CI_DEBUG_KEYSTORE で app/build.gradle.kts のデバッグ署名に使わせる。
+# PC からのインストールと同じ鍵になるので、上書き更新ができる（証明書の一致もビルド内で確認する）。
 name: Build APK
 
 on:
@@ -41,13 +42,20 @@ jobs:
           if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
             echo "::error::Secret DEBUG_KEYSTORE_BASE64 is not set"; exit 1
           fi
-          mkdir -p ~/.android
-          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "CI_DEBUG_KEYSTORE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
 
       - name: Build
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      # スマホに入っているものと同じ鍵で署名できたか確認（違えば上書きできないので失敗にする）
+      - name: Check signing certificate
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee certs.txt
+          grep -q "c61524660f29aee3606b257b4809b931f6a87768472c33559fa75b49ccbdfead" certs.txt
 
       - name: Name the APK
         id: apk

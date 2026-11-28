@@ -17,6 +17,16 @@ android {
         versionName = "0.1"
     }
 
+    // CI では Secrets から復元した開発 PC のデバッグ鍵を明示的に使う（PC から入れたものと同じ署名にして上書き更新できるように）
+    System.getenv("CI_DEBUG_KEYSTORE")?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             optimization {
