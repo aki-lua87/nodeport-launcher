@@ -51,6 +51,12 @@ $env:JAVA_HOME="G:\AndroidDev\Android Studio\jbr"; .\gradlew.bat installDebug
 
 WebView のデバッグ: PC の Chrome で `chrome://inspect` を開くと、端末上の UI を DevTools で調べられます。
 
+## GitHub から APK を入れる
+
+- `main` に push すると GitHub Actions が APK をビルドする（Actions の実行結果 → Artifacts からダウンロード、90 日保存）
+- `v1.0` のようなタグを push すると、Releases ページに APK が添付される（スマホのブラウザから直接ダウンロードできる）
+- 署名は開発 PC のデバッグ鍵と同じ（Secrets `DEBUG_KEYSTORE_BASE64`）なので、PC から入れたものに上書きで更新できる
+
 ## 普段のランチャーに戻す（脱出経路）
 
 | 方法 | 状況 |
