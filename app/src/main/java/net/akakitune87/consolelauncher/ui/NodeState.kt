@@ -29,8 +29,12 @@ data class Battery(val level: Int, val charging: Boolean, val plugged: String, v
 data class Net(val type: String, val level: Int, val validated: Boolean)
 data class Notif(val id: String, val pkg: String, val app: String, val title: String, val text: String, val time: Long, val active: Boolean)
 
-/** 電脳空間マップのノード（app.js の NODES と同じ） */
-data class Node(val id: String, val x: Int, val y: Int, val en: String, val jp: String, val path: String, val parent: String?, val scene: FloatArray)
+/**
+ * 電脳空間マップのノード（app.js の NODES と同じ）。
+ * inner = 親ノードの「中」にある階層（座標は親と同じ。スワイプでは出入りせず、タップで拡大して入る）
+ */
+data class Node(val id: String, val x: Int, val y: Int, val en: String, val jp: String, val path: String, val parent: String?, val scene: FloatArray,
+                val inner: Boolean = false)
 
 val NODES = listOf(
     Node("overview", 0, 0, "OVERVIEW", "概要", "", null, floatArrayOf(0f, 0f, 0f, 0f)),
@@ -40,7 +44,8 @@ val NODES = listOf(
     Node("device", -1, 0, "DEVICE", "端末", "sys", "overview", floatArrayOf(0f, 0f, .6f, 0f)),
     Node("settings", -2, 0, "CONFIG", "設定", "sys/config", "device", floatArrayOf(0f, 0f, 1f, 0f)),
     Node("folders", 1, 0, "STACKS", "フォルダ", "stack", "overview", floatArrayOf(0f, 0f, 0f, 1f)),
-    Node("folder", 2, 0, "STACK", "フォルダ", "stack/*", "folders", floatArrayOf(0f, 0f, .35f, 1f)),
+    // フォルダの中身は STACKS の「中」（フォルダをタップすると拡大して入る）
+    Node("folder", 1, 0, "STACK", "フォルダ", "stack/*", "folders", floatArrayOf(0f, 0f, .35f, 1f), inner = true),
     // 概要の左上（DEVICE の上・GEO の左）。スワイプでも行け、概要の NOTIFY 見出し・通知数のリングのタップでは斜めに移動する
     Node("notify", -1, -1, "NOTIFY", "通知", "notify", "overview", floatArrayOf(.4f, 0f, .3f, 0f)),
 ).associateBy { it.id }
@@ -97,6 +102,8 @@ class NodeState(val act: HomeActivity) {
     var dockEdit by mutableStateOf(false)
     var query by mutableStateOf("")
     var filter by mutableStateOf("ALL")
+    /** フォルダ一覧のスクロール位置（中身から戻った時に同じ位置へ縮むように保持） */
+    val foldersList = androidx.compose.foundation.lazy.LazyListState()
 
     val nav = Nav(this)
     val geo = GeoState(this)

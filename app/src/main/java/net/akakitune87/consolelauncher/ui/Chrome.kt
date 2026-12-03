@@ -145,7 +145,9 @@ fun AddressBar(s: NodeState) {
         BasicText(shown, style = mono(11f, if (typing) N.cyan else N.hi, bold = true).copy(shadow = null), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (typing) Box(Modifier.padding(start = 2.dp).size(7.dp, 13.dp).background(N.ink))
         Spacer(Modifier.weight(1f))
-        BasicText("[${sgn(node.x)},${sgn(-node.y)}]", style = mono(9f, N.muted).copy(shadow = null), modifier = Modifier.padding(start = 8.dp))
+        // 中の階層（フォルダの中身）は親の座標 ›フォルダ番号
+        val depth = if (node.id == "folder") "›" + (s.folders.indexOfFirst { it.id == nav.folderId } + 1).toString().padStart(2, '0') else ""
+        BasicText("[${sgn(node.x)},${sgn(-node.y)}]$depth", style = mono(9f, N.muted).copy(shadow = null), modifier = Modifier.padding(start = 8.dp))
     }
 }
 

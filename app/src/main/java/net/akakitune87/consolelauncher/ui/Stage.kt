@@ -62,6 +62,13 @@ class Nav(private val s: NodeState) {
     // 遷移中: from → current。progress 0→1、fromPx はドラッグしていた位置
     var from by mutableStateOf<String?>(null); private set
     private var dirX = 0; private var dirY = 0
+    /** STACKS ⇄ フォルダの中身: 横スライドではなく拡大・縮小（true = 入る / false = 出る / null = スライド） */
+    var zoomIn by mutableStateOf<Boolean?>(null); private set
+    /** 拡大の中心（ステージ内の割合）。遷移開始時に、タップしたフォルダの位置で固定する */
+    var zoomOrigin = androidx.compose.ui.graphics.TransformOrigin.Center; private set
+    /** フォルダ一覧の各フォルダの中心（ルート座標）と、ステージの範囲（ルート座標） */
+    val tileCenter = HashMap<String, Offset>()
+    var stageRect = androidx.compose.ui.geometry.Rect.Zero
     private var fromPx = Offset.Zero
     val progress = Animatable(1f)
     private var job: Job? = null
@@ -87,8 +94,9 @@ class Nav(private val s: NodeState) {
     fun neighbor(id: String, sx: Int, sy: Int): String? {
         if (abs(sx) + abs(sy) != 1) return null
         val n = NODES[id] ?: return null
-        val nb = NODES.values.firstOrNull { it.x == n.x + sx && it.y == n.y + sy } ?: return null
-        if (nb.id == "folder" && s.folders.isEmpty()) return null
+        // 中の階層（フォルダの中身）はスワイプで出入りしない
+        if (n.inner) return null
+        val nb = NODES.values.firstOrNull { !it.inner && it.x == n.x + sx && it.y == n.y + sy } ?: return null
         return nb.id
     }
 
@@ -112,8 +120,22 @@ class Nav(private val s: NodeState) {
         if (id != "overview") s.dockPanel = 0
         val dx = sign((to.x - cur.x).toFloat()).toInt()
         val dy = sign((to.y - cur.y).toFloat()).toInt()
+        // 親 ⇄ 中の階層は拡大・縮小で移る
+        val zoom = when {
+            to.inner && to.parent == cur.id -> true
+            cur.inner && cur.parent == to.id -> false
+            else -> null
+        }
+        if (zoom != null) {
+            val c = folderId?.let { tileCenter[it] }
+            val r = stageRect
+            zoomOrigin = if (c != null && r.width > 0 && r.height > 0)
+                androidx.compose.ui.graphics.TransformOrigin(((c.x - r.left) / r.width).coerceIn(0f, 1f), ((c.y - r.top) / r.height).coerceIn(0f, 1f))
+            else androidx.compose.ui.graphics.TransformOrigin.Center
+        }
+        zoomIn = zoom
         // 遷移中にさらに移動した時は、現在ページの今の位置から続ける
-        val startPx = if (from != null) offsetOf(current) else fromPx
+        val startPx = if (zoom != null) Offset.Zero else if (from != null) offsetOf(current) else fromPx
         job?.cancel()
         this.fromPx = startPx
         dirX = dx; dirY = dy
@@ -129,17 +151,18 @@ class Nav(private val s: NodeState) {
         warp = WarpSpec(++warpSeq, dx, dy,
             listOf(
                 ">> ROUTE node://${pathOf(id)}",
-                ">> VEC (${if (dx >= 0) "+" else ""}$dx,${if (dy <= 0) "+" else "-"}${kotlin.math.abs(dy)})  HOP 0x$hex",
+                if (zoom != null) ">> ZOOM ${if (zoom) "IN" else "OUT"}  HOP 0x$hex"
+                else ">> VEC (${if (dx >= 0) "+" else ""}$dx,${if (dy <= 0) "+" else "-"}${kotlin.math.abs(dy)})  HOP 0x$hex",
                 ">> LINK ${to.en} ESTABLISHED",
             ).joinToString("\n"))
         if (id == "geo") s.geo.requestLocation(false) // 位置情報は ↑ GEO に入った時だけ取得
         val dist = hypot(startPx.x, startPx.y) / s.act.resources.displayMetrics.density
-        val dur = (380 - min(140f, dist * .6f)).roundToInt()
+        val dur = if (zoom != null) 420 else (380 - min(140f, dist * .6f)).roundToInt()
         job = scope?.launch {
             progress.snapTo(0f)
             progress.animateTo(1f, tween(dur, easing = EaseGo))
-            from = null
-        } ?: run { from = null; null }
+            from = null; zoomIn = null
+        } ?: run { from = null; zoomIn = null; null }
     }
 
     /** 戻る: シート → ドック編集 → 親ノード */
@@ -156,9 +179,24 @@ class Nav(private val s: NodeState) {
         if (current != "overview") go("overview")
     }
 
+    /**
+     * 拡大・縮小の遷移中のページの見え方（scale, alpha）。スライド中・停止中は null。
+     * 一覧は手前へ広がりながら消え、中身はフォルダの位置から広がって現れる（戻る時は逆）。
+     */
+    fun zoomOf(id: String): Pair<Float, Float>? {
+        val z = zoomIn ?: return null
+        val f = from ?: return null
+        val p = EaseGo.transform(progress.value.coerceIn(0f, 1f))
+        val e = if (z) p else 1f - p // 0 = 一覧 / 1 = 中身
+        val inner = if (z) current else f
+        return if (id == inner) (.12f + .88f * e) to (e * 1.4f).coerceIn(0f, 1f)
+        else (1f + 1.6f * e) to (1f - e * 1.5f).coerceIn(0f, 1f)
+    }
+
     /** ページ id の現在の表示位置（px） */
     fun offsetOf(id: String): Offset {
         val f = from
+        if (f != null && zoomIn != null) return Offset.Zero
         if (f != null) {
             val p = EaseGo.transform(progress.value.coerceIn(0f, 1f))
             val end = Offset(-dirX * pitchX, -dirY * pitchY)
@@ -288,7 +326,7 @@ fun Stage(s: NodeState, modifier: Modifier = Modifier) {
     val nav = s.nav
     nav.scope = rememberCoroutineScope()
     val gap = with(LocalDensity.current) { 28.dp.toPx() }
-    BoxWithConstraints(modifier.clipToBounds()) {
+    BoxWithConstraints(modifier.clipToBounds().onGloballyPositioned { nav.stageRect = it.boundsInRoot() }) {
         nav.pitchX = constraints.maxWidth + gap
         nav.pitchY = constraints.maxHeight + gap
         val ids = linkedSetOf<String>()
@@ -298,8 +336,16 @@ fun Stage(s: NodeState, modifier: Modifier = Modifier) {
         for (id in ids) key(id) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    val o = nav.offsetOf(id)
-                    translationX = o.x; translationY = o.y
+                    val z = nav.zoomOf(id)
+                    if (z != null) {
+                        transformOrigin = nav.zoomOrigin
+                        scaleX = z.first; scaleY = z.first; alpha = z.second
+                        translationX = 0f; translationY = 0f
+                    } else {
+                        val o = nav.offsetOf(id)
+                        translationX = o.x; translationY = o.y
+                        scaleX = 1f; scaleY = 1f; alpha = 1f
+                    }
                 }
             ) { Page(s, id) }
         }
@@ -336,7 +382,7 @@ private fun Links(s: NodeState) {
         for ((dx, dy) in listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0)) {
             val nb = nav.neighbor(nav.current, dx, dy) ?: continue
             val n = NODES[nb]!!
-            val label = if (nb == "folder") (nav.curFolder()?.name ?: s.folders.firstOrNull()?.name ?: "") else n.en
+            val label = n.en
             val isHot = nav.hot == (dx to dy)
             val align = when {
                 dy < 0 -> Alignment.TopCenter

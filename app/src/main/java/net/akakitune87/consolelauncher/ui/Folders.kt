@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
@@ -91,9 +93,9 @@ fun IcoBtn(s: NodeState, a: App, modifier: Modifier = Modifier, icon: Float = 46
 
 @Composable
 fun FoldersPage(s: NodeState) {
-    val list = rememberLazyListState()
+    val list = s.foldersList
     LazyColumn(state = list, modifier = Modifier.fillMaxSize().navScroller(s, "folders", list).scrollMask()) {
-        item(key = "head") { PageHead("NODE://STACK", "フォルダ", "TAP → ENTER · HOLD → EDIT / REORDER", count = s.folders.size.toString(), align = "center") }
+        item(key = "head") { PageHead("NODE://STACK", "フォルダ", "TAP → ZOOM IN · HOLD → EDIT / REORDER", count = s.folders.size.toString(), align = "center") }
         // 2 列。右の列は 42% 下げて互い違いに（.bubble:nth-child(even)）
         val cells = s.folders.map { it as Any? } + listOf(null) // 最後は ＋NEW
         val rows = cells.chunked(2)
@@ -118,12 +120,20 @@ fun FoldersPage(s: NodeState) {
 private fun Bubble(s: NodeState, f: Prefs.Folder, i: Int) {
     val apps = f.apps.mapNotNull { s.byKey[it] }
     var down by remember { mutableStateOf(false) }
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).pointerInput(f.id) {
+        Modifier.fillMaxWidth().aspectRatio(1f)
+            .onGloballyPositioned { at[0] = it }
+            .pointerInput(f.id) {
             detectTapGestures(
                 onPress = { down = true; tryAwaitRelease(); down = false },
                 onLongPress = { s.haptic("long"); s.folderSheet(f) },
-                onTap = { s.haptic(); s.nav.folderId = f.id; s.nav.go("folder") },
+                onTap = {
+                    s.haptic()
+                    // 拡大して入る（戻る時はここへ縮む）中心 = タップした時のフォルダの位置
+                    at[0]?.takeIf { it.isAttached }?.let { c -> s.nav.tileCenter[f.id] = c.localToRoot(Offset(c.size.width / 2f, c.size.height / 2f)) }
+                    s.nav.folderId = f.id; s.nav.go("folder")
+                },
             )
         },
         contentAlignment = Alignment.Center,
@@ -176,14 +186,40 @@ fun FolderPage(s: NodeState) {
     val inOrbit = apps.take(16)
     val rest = apps.drop(16)
     val list = rememberLazyListState()
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize().navScroller(s, "folder", list).scrollMask()) {
+    // 大きな軌道の円の外の何もない所をタップ → フォルダ一覧へ戻る（円の中の空き部分は何もしない）
+    val orbitAt = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val listAt = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val outside = { p: Offset ->
+        val o = orbitAt[0]?.takeIf { it.isAttached }
+        val l = listAt[0]?.takeIf { it.isAttached }
+        if (o == null || l == null) true
+        else {
+            val w = o.size.width.toFloat()
+            val c = o.localToRoot(Offset(w / 2, o.size.height / 2f))
+            // 外周のアイコンまで含めた半径
+            val r = maxOf(w / 2, w * .43f + 34 * s.act.resources.displayMetrics.density)
+            (l.localToRoot(p) - c).getDistance() > r
+        }
+    }
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize().navScroller(s, "folder", list).scrollMask()
+        .onGloballyPositioned { listAt[0] = it }
+        .pointerInput(f.id) {
+            // 指を動かした（スワイプ・スクロール）・長押しした時は戻らない
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                val moved = (up.position - down.position).getDistance() > viewConfiguration.touchSlop
+                val long = up.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis
+                if (!moved && !long && s.nav.from == null && outside(down.position)) { up.consume(); s.haptic(); s.nav.go("folders") }
+            }
+        }) {
         item(key = "head") {
-            PageHead("NODE://STACK/" + pad2(s.folders.indexOfFirst { it.id == f.id } + 1), f.name, "${apps.size} APPS · HOLD CENTER → EDIT", align = "center")
+            PageHead("NODE://STACK/" + pad2(s.folders.indexOfFirst { it.id == f.id } + 1), f.name, "${apps.size} APPS · HOLD CENTER → EDIT · TAP OUTSIDE → BACK", align = "center")
         }
         item(key = "orbit") {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 val w = min(maxWidth.value, 380f)
-                Box(Modifier.size(w.dp)) {
+                Box(Modifier.size(w.dp).onGloballyPositioned { orbitAt[0] = it }) {
                     // .o-ring r1（54% 破線）/ r2（86%、上辺だけ光る弧が 9s で回る）
                     Canvas(Modifier.fillMaxSize()) {
                         drawCircle(N.i(.3f), size.width * .27f, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
@@ -235,7 +271,10 @@ fun FolderPage(s: NodeState) {
             item(key = "more") { SecHead("MORE", "その他") }
             items((rest.size + 3) / 4, key = { "g$it" }) { r ->
                 Row(
-                    Modifier.fillMaxWidth().background(N.p(.84f))
+                    Modifier.fillMaxWidth()
+                        // 一覧の行の空き部分のタップでは戻らない
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .background(N.p(.84f))
                         .drawBehind {
                             // border: 1px line（上辺なし）
                             val w = 1.dp.toPx()
