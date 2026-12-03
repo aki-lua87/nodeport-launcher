@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -120,6 +121,16 @@ fun Overview(s: NodeState) {
         s.resetNet()
         while (s.visible) { s.pollNet(); delay(2000) }
     }
+    // 四隅のウィジェット（概要を表示中だけ。取り直しの間隔はウィジェットごと）
+    LaunchedEffect(s.visible) {
+        s.corners.invalidate()
+        while (s.visible) { s.corners.tick(); delay(2000) }
+    }
+    val stepsOn = s.visible && "steps" in s.corners.slots
+    androidx.compose.runtime.DisposableEffect(stepsOn, s.corners.stepsVer) {
+        s.corners.stepSensorOn(stepsOn)
+        onDispose { s.corners.stepSensorOn(false) }
+    }
     Column(Modifier.fillMaxSize()) {
         Hub(s)
         NotifSection(s, Modifier.weight(1f).padding(bottom = 14.dp))
@@ -135,17 +146,16 @@ private fun Hub(s: NodeState) {
         Box(
             Modifier.size(w.dp, (w * 340f / 380f).dp)
                 .pointerInput(Unit) {
-                    detectTapGestures { p ->
+                    // 衛星: タップ = ウィジェットの操作、長押し = 表示するものを選ぶ
+                    fun slotAt(p: Offset): Int {
                         val k = size.width / 380f
                         val c = Offset(size.width / 2f, size.height / 2f)
-                        val i = SATS.indexOfFirst { hypot(p.x - (c.x + it.x * k), p.y - (c.y + it.y * k)) < 48 * k }
-                        when (i) {
-                            0 -> { s.haptic(); s.bridge.openSettings("battery") }
-                            1 -> { s.haptic(); s.openCalendar() }
-                            2 -> { s.haptic(); if (!s.notifAccess) s.bridge.openNotificationAccess() else s.nav.go("notify") }
-                            3 -> { s.haptic(); s.bridge.openSettings(if (s.net?.type == "CELL") "network" else "wifi") }
-                        }
+                        return SATS.indexOfFirst { hypot(p.x - (c.x + it.x * k), p.y - (c.y + it.y * k)) < 48 * k }
                     }
+                    detectTapGestures(
+                        onTap = { p -> slotAt(p).takeIf { it >= 0 }?.let { s.corners.tap(it) } },
+                        onLongPress = { p -> slotAt(p).takeIf { it >= 0 }?.let { s.haptic("long"); s.corners.sheet(it) } },
+                    )
                 }
         ) {
             // 回る装飾（背景と同じ fps 上限の時計で動かす）
@@ -156,6 +166,19 @@ private fun Hub(s: NodeState) {
             // 発光（影）付きのリングと文字はテクスチャに焼いておき、毎フレームは貼るだけにする
             Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { hubStatic(s, tm, minute * 60000) }
             Clock(s, (screenW * .11f).coerceIn(34f, 48f), Modifier.align(Alignment.Center))
+            // アイコンを出すウィジェット（好きなアプリ・最も近い登録地点）
+            val kd = w / 380f
+            val hubH = w * 340f / 380f
+            for (i in 0..3) {
+                val icon = s.corners.iconOf(i, minute) ?: continue
+                val sz = 30f * kd
+                Box(Modifier.align(Alignment.TopStart).offset((w / 2 + SATS[i].x * kd - sz / 2).dp, (hubH / 2 + (SATS[i].y - 4f) * kd - sz / 2).dp)) {
+                    when (icon) {
+                        is App -> AppIcon(s, icon, sz, radius = 8f * kd)
+                        is org.json.JSONObject -> PlaceIcon(s, icon, sz, 8f * kd)
+                    }
+                }
+            }
         }
     }
 }
@@ -230,35 +253,49 @@ private fun DrawScope.hubStatic(s: NodeState, tm: androidx.compose.ui.text.TextM
     val net = s.net
     val q = netQuality(net)
     val unread = s.notifs.count { it.active }
-    data class Sat(val v: Float, val warn: Boolean, val top: String, val value: String, val lab: String, val sub: String)
-    val sats = arrayOf(
-        Sat((bat?.level ?: 0) / 100f, bat != null && bat.level in 0..19, "BATTERY", "${bat?.level?.takeIf { it >= 0 } ?: "--"}%",
-            if (bat?.charging == true) "⚡ " + bat.plugged.ifEmpty { "CHG" } else "DISCHARGE",
-            if (bat != null && bat.temp != 0.0) String.format(Locale.US, "%.1f°C", bat.temp) else ""),
-        Sat(dayV, false, cal.get(Calendar.YEAR).toString(), "${pad2(cal.get(Calendar.MONTH) + 1)}/${pad2(cal.get(Calendar.DAY_OF_MONTH))}",
-            DOW[cal.get(Calendar.DAY_OF_WEEK) - 1], "CALENDAR"),
-        Sat(min(1f, unread / 10f), false, "NOTIFY", if (s.notifAccess) unread.toString() else "OFF", if (s.notifAccess) "UNREAD" else "TAP TO ALLOW", ""),
-        Sat(q.v, q.warn, net?.type ?: "--", "↓" + fmtRate(s.rateDown), q.txt, "↑" + fmtRate(s.rateUp) + "/s"),
-    )
+    val sats = s.corners.slots.mapIndexed { i, id ->
+        when (id) {
+            "battery" -> Corners.Sat((bat?.level ?: 0) / 100f, bat != null && bat.level in 0..19, "BATTERY", "${bat?.level?.takeIf { it >= 0 } ?: "--"}%",
+                if (bat?.charging == true) "⚡ " + bat.plugged.ifEmpty { "CHG" } else "DISCHARGE",
+                if (bat != null && bat.temp != 0.0) String.format(Locale.US, "%.1f°C", bat.temp) else "")
+            "date" -> Corners.Sat(dayV, false, cal.get(Calendar.YEAR).toString(), "${pad2(cal.get(Calendar.MONTH) + 1)}/${pad2(cal.get(Calendar.DAY_OF_MONTH))}",
+                DOW[cal.get(Calendar.DAY_OF_WEEK) - 1], "CALENDAR")
+            "notify" -> Corners.Sat(min(1f, unread / 10f), false, "NOTIFY", if (s.notifAccess) unread.toString() else "OFF", if (s.notifAccess) "UNREAD" else "TAP TO ALLOW", "")
+            "net" -> Corners.Sat(q.v, q.warn, net?.type ?: "--", "↓" + fmtRate(s.rateDown), q.txt, "↑" + fmtRate(s.rateUp) + "/s")
+            else -> s.corners.sat(id, i, now) ?: Corners.Sat(0f, false, "", "", "", "", empty = true)
+        }
+    }
     val lab = TextStyle(fontFamily = FMono, fontSize = (7 * k).toSp(), color = N.muted, letterSpacing = .12.em)
     val valSt = TextStyle(fontFamily = FBig, fontWeight = FontWeight.Bold, fontSize = (16 * k).toSp(), color = N.hi)
     val subSt = TextStyle(fontFamily = FMono, fontSize = (7 * k).toSp(), color = N.ink.copy(alpha = .8f))
+    val labHi = lab.copy(color = N.hi, letterSpacing = .04.em)
     for ((i, sat) in sats.withIndex()) {
         val p = c + SATS[i] * k
         drawCircle(N.p(.82f), 44 * k, p)
         drawCircle(N.i(.3f), 44 * k, p, style = Stroke(1 * k))
         ring(p, 38 * k, 4 * k, sat.v, sat.warn)
         drawCircle(N.i(.4f), 48 * k, p, style = Stroke(2 * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1 * k, 5 * k))))
-        text(tm, sat.top, lab, p, -18 * k)
-        text(tm, sat.value, valSt, p, 5 * k)
-        text(tm, sat.lab, lab, p, 19 * k)
-        if (sat.sub.isNotEmpty()) text(tm, sat.sub, subSt, p, 29 * k)
+        if (sat.empty) continue
+        val wMax = 62 * k
+        if (sat.icon != null) {
+            // アイコン（Hub 側で重ねる）の上下に文字
+            text(tm, sat.top, lab, p, -23 * k, wMax)
+            text(tm, sat.lab, labHi, p, 24 * k, wMax)
+            continue
+        }
+        text(tm, sat.top, lab, p, -18 * k, wMax)
+        text(tm, sat.value, valSt, p, 5 * k, 68 * k)
+        text(tm, sat.lab, lab, p, 19 * k, wMax)
+        if (sat.sub.isNotEmpty()) text(tm, sat.sub, subSt, p, 29 * k, 52 * k)
     }
 }
 
 /** SVG の <text text-anchor="middle" y=baseline> 相当 */
-private fun DrawScope.text(tm: androidx.compose.ui.text.TextMeasurer, s: String, st: TextStyle, at: Offset, baseline: Float) {
-    val r = tm.measure(s, st, maxLines = 1)
+private fun DrawScope.text(tm: androidx.compose.ui.text.TextMeasurer, s: String, st: TextStyle, at: Offset, baseline: Float, maxW: Float = Float.NaN) {
+    if (s.isEmpty()) return
+    val r = if (maxW.isNaN()) tm.measure(s, st, maxLines = 1)
+        else tm.measure(s, st, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
+            constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxW.toInt()))
     drawText(r, topLeft = Offset(at.x - r.size.width / 2f, at.y + baseline - r.firstBaseline))
 }
 

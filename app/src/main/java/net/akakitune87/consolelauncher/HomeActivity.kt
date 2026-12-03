@@ -51,8 +51,8 @@ class HomeActivity : ComponentActivity() {
         onPicked?.invoke(uri); onPicked = null
     }
     private var onPerm: ((Boolean) -> Unit)? = null
-    private val permReq = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        onPerm?.invoke(ok); onPerm = null
+    private val permReq = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        onPerm?.invoke(r.values.any { it }); onPerm = null
     }
 
     /** 画像を 1 枚選ぶ（キャンセル時は null） */
@@ -61,11 +61,11 @@ class HomeActivity : ComponentActivity() {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    /** 実行時の権限を 1 つ求める（許可済みならすぐ true） */
-    fun requestPerm(perm: String, cb: (Boolean) -> Unit) {
-        if (checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) { cb(true); return }
+    /** 実行時の権限を求める（どれかが許可されれば true。許可済みならすぐ true） */
+    fun requestPerms(perms: Array<String>, cb: (Boolean) -> Unit) {
+        if (perms.any { checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) { cb(true); return }
         onPerm = cb
-        permReq.launch(perm)
+        permReq.launch(perms)
     }
 
     private val receiver = object : BroadcastReceiver() {

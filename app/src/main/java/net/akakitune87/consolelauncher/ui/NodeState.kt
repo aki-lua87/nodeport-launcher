@@ -100,6 +100,7 @@ class NodeState(val act: HomeActivity) {
 
     val nav = Nav(this)
     val geo = GeoState(this)
+    val corners = Corners(this)
 
     // ---------------------------------------------------------------- 起動
     fun load() {
