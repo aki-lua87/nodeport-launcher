@@ -72,6 +72,7 @@ private fun NodeApp(s: NodeState, bg: NodeBackground, onFirstFrame: () -> Unit) 
         while (s.visible) { delay(15_000); s.refreshDevice() }
     }
     Box(Modifier.fillMaxSize().nodeGestures(s)) {
+        WallpaperLayer(s)
         Hud(s)
         // #app: padding (inset+8) 12px
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {

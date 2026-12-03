@@ -79,6 +79,11 @@ class NodeState(val act: HomeActivity) {
     var time by mutableFloatStateOf(0f)
     var fx by mutableStateOf(prefs.str("fx", "mid"))
     var hapticsOn by mutableStateOf(prefs.bool("haptics", true))
+    /** 壁紙（設定で選んだ画像。filesDir/wallpaper.jpg）。wallVer を上げると読み直す */
+    var wallpaper by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    var wallVer by mutableStateOf(0)
+    /** 壁紙の暗さ [%] "0" / "30" / "60" */
+    var wallDim by mutableStateOf(prefs.str("wallDim", "30"))
     /** getDeviceInfo() の JSON そのまま（DEVICE ノード用） */
     var device by mutableStateOf<JSONObject?>(null)
     var toastMsg by mutableStateOf<Pair<String, Long>?>(null)
@@ -209,6 +214,24 @@ class NodeState(val act: HomeActivity) {
         log("OPEN", "CALENDAR")
         for (p in listOf("com.google.android.calendar", "com.oneplus.calendar")) if (bridge.launchPackage(p)) return
         bridge.openCalendarView()
+    }
+
+    /** 設定 → 壁紙を選ぶ */
+    fun pickWallpaper() {
+        act.pickImage { uri ->
+            if (uri == null) return@pickImage
+            toast("壁紙を読み込み中…")
+            Thread {
+                val ok = Wall.save(act, uri)
+                act.runOnUiThread {
+                    if (ok) { wallVer++; log("WALL", "SET"); toast("壁紙を設定しました") } else toast("画像を読み込めませんでした")
+                }
+            }.start()
+        }
+    }
+
+    fun clearWallpaper() {
+        Wall.clear(act); wallpaper = null; wallVer++; log("WALL", "CLEAR"); toast("壁紙を外しました")
     }
 
     // ---------------------------------------------------------------- シート（app.js appSheet / folderPicker / newFolder）

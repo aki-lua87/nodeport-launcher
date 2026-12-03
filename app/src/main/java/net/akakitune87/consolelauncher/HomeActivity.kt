@@ -15,6 +15,8 @@ import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import net.akakitune87.consolelauncher.ui.NativeHost
 import org.json.JSONObject
 
@@ -42,6 +44,29 @@ class HomeActivity : ComponentActivity() {
     private var uiReady = false
     private var insetsJson = JSONObject()
     val prefs by lazy { getSharedPreferences("console", MODE_PRIVATE)!! }
+
+    // ---- 写真の選択（Photo Picker: 権限なし）・実行時の権限 ----
+    private var onPicked: ((android.net.Uri?) -> Unit)? = null
+    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        onPicked?.invoke(uri); onPicked = null
+    }
+    private var onPerm: ((Boolean) -> Unit)? = null
+    private val permReq = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        onPerm?.invoke(ok); onPerm = null
+    }
+
+    /** 画像を 1 枚選ぶ（キャンセル時は null） */
+    fun pickImage(cb: (android.net.Uri?) -> Unit) {
+        onPicked = cb
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    /** 実行時の権限を 1 つ求める（許可済みならすぐ true） */
+    fun requestPerm(perm: String, cb: (Boolean) -> Unit) {
+        if (checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) { cb(true); return }
+        onPerm = cb
+        permReq.launch(perm)
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {

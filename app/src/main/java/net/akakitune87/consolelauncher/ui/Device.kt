@@ -161,6 +161,24 @@ fun SettingsPage(s: NodeState) {
                 s.hapticsOn = v == "1"; s.prefs.putBool("haptics", s.hapticsOn)
             }
         }
+        item(key = "w") { SecHead("WALLPAPER", "壁紙") }
+        item(key = "wpick") {
+            Box(Modifier.padding(bottom = 5.dp)) {
+                AppRow(s, 0, "WALL", "PICK", "壁紙を選ぶ", "写真から選ぶ（端末内にコピーして使います）", arrow = "↗") { s.haptic(); s.pickWallpaper() }
+            }
+        }
+        if (s.wallpaper != null) {
+            item(key = "wdim") {
+                Box(Modifier.padding(bottom = 5.dp)) {
+                    Opt(s, "壁紙の暗さ", "文字が読みにくい時は暗めに", listOf("0" to "0%", "30" to "30%", "60" to "60%"), s.wallDim) { v ->
+                        s.wallDim = v; s.prefs.putStr("wallDim", v)
+                    }
+                }
+            }
+            item(key = "wclear") {
+                AppRow(s, 1, "WALL", "CLEAR", "壁紙を外す", "背景エフェクトだけに戻す", arrow = "×") { s.haptic(); s.clearWallpaper() }
+            }
+        }
         item(key = "s") { SecHead("SYSTEM", "端末の設定を開く") }
         items(SYS.size, key = { "sys$it" }) { i ->
             val (k, en, jp) = SYS[i]
