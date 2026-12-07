@@ -175,7 +175,10 @@ class Corners(private val s: NodeState) : SensorEventListener {
         val list = try {
             act.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(act, NotifService::class.java))
         } catch (_: SecurityException) { controller = null; music = null; return }
-        val c = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+        // 操作・表示の対象: 再生中のアプリ → 指定した音楽アプリ → 最後に再生したアプリ のセッションだけ。
+        // 裏でセッションを登録しただけのアプリ（再生していない）は対象にしない
+        val c = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: musicTarget()?.let { pkg -> list.firstOrNull { it.packageName == pkg } }
         controller = c
         if (c == null) { music = null; return }
         val md = c.metadata
@@ -187,15 +190,39 @@ class Corners(private val s: NodeState) : SensorEventListener {
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
         val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
         music = Music(title, artist, c.packageName, playing, if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f)
-        if (s.prefs.str("lastMediaPkg", "") != c.packageName) s.prefs.putStr("lastMediaPkg", c.packageName)
+        // 実際に再生した時だけ「最後に再生したアプリ」として覚える
+        if (playing && s.prefs.str("lastMediaPkg", "") != c.packageName) s.prefs.putStr("lastMediaPkg", c.packageName)
     }
 
+    /** 指定した音楽アプリ（無ければ最後に再生したアプリ）のパッケージ */
+    private fun musicTarget(): String? =
+        s.prefs.str("musicApp", "").ifEmpty { s.prefs.str("lastMediaPkg", "") }.ifEmpty { null }
+
+    private fun labelOf(pkg: String) = s.apps.firstOrNull { it.pkg == pkg && !it.shortcut }?.label ?: pkg
+
     private fun openMusicApp() {
-        val last = s.prefs.str("lastMediaPkg", "")
-        if (last.isNotEmpty() && s.bridge.launchPackage(last)) return
-        try {
-            act.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { s.toast("音楽アプリが見つかりません") }
+        val pkg = musicTarget()
+        if (pkg != null && s.bridge.launchPackage(pkg)) { s.log("MUSIC", "OPEN"); return }
+        // まだ何も再生していない・指定もしていない時は選んでもらう（HF Player など「音楽アプリ」を名乗らないアプリも選べる）
+        musicPicker()
+    }
+
+    /** 音楽の枠で開くアプリを選ぶ（名前で絞り込み）。「自動」は最後に再生したアプリ */
+    private fun musicPicker() {
+        s.openSheet(SheetSpec("音楽アプリ", "NOT PLAYING の時に開くアプリ") {
+            var q by remember { mutableStateOf("") }
+            val cur = s.prefs.str("musicApp", "")
+            val last = s.prefs.str("lastMediaPkg", "")
+            Act(s, (if (cur.isEmpty()) "✓ " else "") + "自動（最後に再生したアプリ）", if (last.isEmpty()) "まだ記録なし" else labelOf(last)) {
+                s.prefs.putStr("musicApp", ""); s.closeSheet(); s.log("MUSIC", "APP=AUTO")
+            }
+            SheetInput(q, { q = it }, "名前で絞り込み", 30, focus = false)
+            val list = s.apps.filter { !it.shortcut && (q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true)) }
+                .distinctBy { it.pkg }.take(60)
+            for (a in list) Act(s, (if (a.pkg == cur) "✓ " else "") + a.label, a.pkg) {
+                s.prefs.putStr("musicApp", a.pkg); s.closeSheet(); s.log("MUSIC", "APP=${a.label}")
+            }
+        })
     }
 
     // ---- 歩数（TYPE_STEP_COUNTER は起動からの累計。0 時の値を基準に保存しておく） ----
@@ -367,7 +394,7 @@ class Corners(private val s: NodeState) : SensorEventListener {
             val m = music
             when {
                 !s.notifAccess -> Sat(0f, false, "MUSIC", "OFF", "TAP TO ALLOW", "")
-                m == null -> Sat(0f, false, "MUSIC", "♪", "NOT PLAYING", "TAP TO OPEN")
+                m == null -> Sat(0f, false, "MUSIC", "♪", "NOT PLAYING", musicTarget()?.let { "→ " + labelOf(it) } ?: "TAP TO PICK")
                 else -> Sat(m.progress, false, if (m.playing) "PLAYING" else "PAUSED", if (m.playing) "❚❚" else "▶",
                     m.title.ifEmpty { s.byKey.values.firstOrNull { it.pkg == m.pkg }?.label ?: m.pkg }, m.artist)
             }
@@ -483,7 +510,10 @@ class Corners(private val s: NodeState) : SensorEventListener {
     /** 長押し: このスロットに出すものを選ぶ */
     fun sheet(i: Int) {
         s.openSheet(SheetSpec("${SLOT_JP[i]}の表示", "CORNER ${i + 1} · 表示するものを選ぶ") {
-            if (slots[i] == "music") Act(s, "音楽アプリを開く", "OPEN") { s.closeSheet(); openMusicApp() }
+            if (slots[i] == "music") {
+                Act(s, "音楽アプリを開く", musicTarget()?.let { labelOf(it) } ?: "OPEN") { s.closeSheet(); openMusicApp() }
+                Act(s, "音楽アプリを選ぶ", if (s.prefs.str("musicApp", "").isEmpty()) "AUTO" else "FIXED") { musicPicker() }
+            }
             if (slots[i] == "fav") Act(s, "別のアプリを選ぶ", "PICK") { favPicker(i) }
             for (w in ALL) {
                 val on = slots[i] == w.id
