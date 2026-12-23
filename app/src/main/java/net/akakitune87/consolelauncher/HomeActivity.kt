@@ -38,6 +38,8 @@ class HomeActivity : ComponentActivity() {
     lateinit var bridge: LauncherBridge
         private set
     lateinit var geo: GeoLocator
+    lateinit var widgets: WidgetHost
+        private set
     /** UI 起動前に届いた共有 URL */
     private var pendingShare: JSONObject? = null
     private val main = Handler(Looper.getMainLooper())
@@ -93,6 +95,7 @@ class HomeActivity : ComponentActivity() {
         bridge = LauncherBridge(this)
         NotifService.home = java.lang.ref.WeakReference(this)
         geo = GeoLocator(this)
+        widgets = WidgetHost(this)
 
         createUi()
         applySystemBars()
@@ -217,8 +220,21 @@ class HomeActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        widgets.start()
+    }
+
     override fun onStop() {
+        widgets.stop() // 見えていない間はウィジェットの更新を受け取らない
         super.onStop()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (widgets.onResult(requestCode, resultCode)) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onDestroy() {

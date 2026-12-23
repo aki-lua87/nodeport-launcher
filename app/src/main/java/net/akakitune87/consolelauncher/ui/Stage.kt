@@ -119,7 +119,7 @@ class Nav(private val s: NodeState) {
         if (id == current) { drag = Offset.Zero; dragTarget = null; return }
         if (s.dockEdit && id != "overview") s.dockEdit = false
         if (id != "overview") s.dockPanel = 0
-        s.map.moving = null
+        s.map.moving = null; s.widgetEdit = null
         val dx = sign((to.x - cur.x).toFloat()).toInt()
         val dy = sign((to.y - cur.y).toFloat()).toInt()
         // 親 ⇄ 中の階層は拡大・縮小で移る
@@ -172,6 +172,7 @@ class Nav(private val s: NodeState) {
         if (s.sheet != null) { s.closeSheet(); return }
         if (s.dockEdit) { s.dockEdit = false; return }
         if (s.map.moving != null) { s.map.moving = null; return }
+        if (s.widgetEdit != null) { s.widgetEdit = null; return }
         val p = s.map.all[current]?.parent ?: return
         go(p)
     }

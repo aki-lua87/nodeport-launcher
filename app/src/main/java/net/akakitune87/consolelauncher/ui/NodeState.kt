@@ -103,6 +103,10 @@ class NodeState(val act: HomeActivity) {
     // ---- シート・ドック編集・検索 ----
     var sheet by mutableStateOf<SheetSpec?>(null)
     var dockEdit by mutableStateOf(false)
+    /** ウィジェットを編集中のノード */
+    var widgetEdit by mutableStateOf<String?>(null)
+    /** アプリの追加・更新・削除のたびに上げる（ウィジェットの提供元を確かめ直す） */
+    var widgetVer by mutableStateOf(0)
     var query by mutableStateOf("")
     var filter by mutableStateOf("ALL")
     /** フォルダ一覧のスクロール位置（中身から戻った時に同じ位置へ縮むように保持） */
@@ -120,6 +124,8 @@ class NodeState(val act: HomeActivity) {
         loadApps(first = true)
         refreshDevice()
         loadNotifs()
+        // 追加の途中で終わったウィジェットの後始末（保存データが読めない時は触らない）
+        if (!map.loadFailed) act.widgets.prune(map.user.filter { it.kind == WidgetKind.id }.flatMap { placedOf(it) }.map { it.id }.toSet())
         log("BOOT", "NATIVE")
         log("APPS_LOADED", apps.size.toString())
     }
@@ -379,6 +385,7 @@ class NodeState(val act: HomeActivity) {
             "apps" -> {
                 log("PKG_" + data.optString("action", "CHANGED").removePrefix("PACKAGE_"), data.optString("pkg"))
                 icons.evictAll()
+                widgetVer++
                 loadApps()
             }
             "visibility" -> {
