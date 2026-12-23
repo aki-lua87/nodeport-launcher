@@ -30,19 +30,22 @@ data class Net(val type: String, val level: Int, val validated: Boolean)
 data class Notif(val id: String, val pkg: String, val app: String, val title: String, val text: String, val time: Long, val active: Boolean)
 
 /**
- * 電脳空間マップのノード（app.js の NODES と同じ）。
+ * 電脳空間マップのノード。
  * inner = 親ノードの「中」にある階層（座標は親と同じ。スワイプでは出入りせず、タップで拡大して入る）
  */
 data class Node(val id: String, val x: Int, val y: Int, val en: String, val jp: String, val path: String, val parent: String?, val scene: FloatArray,
                 val inner: Boolean = false)
 
-val NODES = listOf(
+/** 標準ノード（位置は固定）。ユーザが追加したノードは NodeMap。両方を合わせたものが NodeState.map.all */
+val CORE_NODES = listOf(
     Node("overview", 0, 0, "OVERVIEW", "概要", "", null, floatArrayOf(0f, 0f, 0f, 0f)),
     Node("apps", 0, 1, "APPS", "アプリ", "apps", "overview", floatArrayOf(1f, 0f, 0f, 0f)),
     Node("geo", 0, -1, "GEO", "現在地", "geo", "overview", floatArrayOf(0f, 1f, 0f, 0f)),
     Node("places", 0, -2, "PLACES", "登録地点", "geo/places", "geo", floatArrayOf(0f, .3f, .8f, 0f)),
     Node("device", -1, 0, "DEVICE", "端末", "sys", "overview", floatArrayOf(0f, 0f, .6f, 0f)),
     Node("settings", -2, 0, "CONFIG", "設定", "sys/config", "device", floatArrayOf(0f, 0f, 1f, 0f)),
+    // マップ編集は設定の「中」
+    Node("map", -2, 0, "MAP", "マップ編集", "sys/config/map", "settings", floatArrayOf(0f, .5f, .5f, 0f), inner = true),
     Node("folders", 1, 0, "STACKS", "フォルダ", "stack", "overview", floatArrayOf(0f, 0f, 0f, 1f)),
     // フォルダの中身は STACKS の「中」（フォルダをタップすると拡大して入る）
     Node("folder", 1, 0, "STACK", "フォルダ", "stack/*", "folders", floatArrayOf(0f, 0f, .35f, 1f), inner = true),
@@ -105,6 +108,7 @@ class NodeState(val act: HomeActivity) {
     /** フォルダ一覧のスクロール位置（中身から戻った時に同じ位置へ縮むように保持） */
     val foldersList = androidx.compose.foundation.lazy.LazyListState()
 
+    val map = NodeMap(this).also { it.load() }
     val nav = Nav(this)
     val geo = GeoState(this)
     val corners = Corners(this)

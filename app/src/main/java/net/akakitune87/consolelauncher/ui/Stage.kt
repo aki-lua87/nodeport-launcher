@@ -93,31 +93,33 @@ class Nav(private val s: NodeState) {
 
     fun neighbor(id: String, sx: Int, sy: Int): String? {
         if (abs(sx) + abs(sy) != 1) return null
-        val n = NODES[id] ?: return null
+        val n = s.map.all[id] ?: return null
         // 中の階層（フォルダの中身）はスワイプで出入りしない
         if (n.inner) return null
-        val nb = NODES.values.firstOrNull { !it.inner && it.x == n.x + sx && it.y == n.y + sy } ?: return null
+        val nb = s.map.all.values.firstOrNull { !it.inner && it.x == n.x + sx && it.y == n.y + sy } ?: return null
         return nb.id
     }
 
     fun curFolder() = s.folders.firstOrNull { it.id == folderId }
 
     fun pathOf(id: String): String =
-        if (id == "folder") "stack/" + slug(curFolder()?.name ?: "null") else NODES[id]?.path ?: ""
+        if (id == "folder") "stack/" + slug(curFolder()?.name ?: "null")
+        else (s.map.all[id]?.path ?: "") + (s.map.userOf(id)?.let { "/" + slug(it.name) } ?: "")
 
     private fun slug(v: String) = v.lowercase().replace(Regex("\\s+"), "-").replace(Regex("[^\\w\\-\\u3040-\\u30FF\\u4E00-\\u9FFF]"), "")
 
     /** 画面を移動。fromPx: 指で引っ張っていた位置（そこから連続して流れる） */
     fun go(id: String, fromPx: Offset = Offset.Zero) {
-        val to = NODES[id] ?: return
+        val to = s.map.all[id] ?: return
         if (id == "folder") {
             if (curFolder() == null) folderId = s.folders.firstOrNull()?.id
             if (folderId == null) return
         }
-        val cur = NODES[current]!!
+        val cur = s.map.all[current] ?: s.map.all["overview"]!!
         if (id == current) { drag = Offset.Zero; dragTarget = null; return }
         if (s.dockEdit && id != "overview") s.dockEdit = false
         if (id != "overview") s.dockPanel = 0
+        s.map.moving = null
         val dx = sign((to.x - cur.x).toFloat()).toInt()
         val dy = sign((to.y - cur.y).toFloat()).toInt()
         // 親 ⇄ 中の階層は拡大・縮小で移る
@@ -127,7 +129,7 @@ class Nav(private val s: NodeState) {
             else -> null
         }
         if (zoom != null) {
-            val c = folderId?.let { tileCenter[it] }
+            val c = if (to.id == "folder" || cur.id == "folder") folderId?.let { tileCenter[it] } else null
             val r = stageRect
             zoomOrigin = if (c != null && r.width > 0 && r.height > 0)
                 androidx.compose.ui.graphics.TransformOrigin(((c.x - r.left) / r.width).coerceIn(0f, 1f), ((c.y - r.top) / r.height).coerceIn(0f, 1f))
@@ -169,7 +171,8 @@ class Nav(private val s: NodeState) {
     fun back() {
         if (s.sheet != null) { s.closeSheet(); return }
         if (s.dockEdit) { s.dockEdit = false; return }
-        val p = NODES[current]?.parent ?: return
+        if (s.map.moving != null) { s.map.moving = null; return }
+        val p = s.map.all[current]?.parent ?: return
         go(p)
     }
 
@@ -368,7 +371,12 @@ private fun Page(s: NodeState, id: String) {
             "notify" -> NotifyPage(s)
             "settings" -> SettingsPage(s)
             "folder" -> FolderPage(s)
-            else -> StubPage(s, id)
+            "map" -> MapPage(s)
+            else -> {
+                val u = s.map.userOf(id)
+                val k = u?.let { s.map.kindOf(it) }
+                if (k != null) k.page(s, u) else StubPage(s, id)
+            }
         }
     }
 }
@@ -381,7 +389,7 @@ private fun Links(s: NodeState) {
     Box(Modifier.fillMaxSize()) {
         for ((dx, dy) in listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0)) {
             val nb = nav.neighbor(nav.current, dx, dy) ?: continue
-            val n = NODES[nb]!!
+            val n = s.map.all[nb] ?: continue
             val label = n.en
             val isHot = nav.hot == (dx to dy)
             val align = when {

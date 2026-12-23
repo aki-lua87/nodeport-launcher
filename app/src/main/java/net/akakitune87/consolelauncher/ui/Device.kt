@@ -161,6 +161,10 @@ fun SettingsPage(s: NodeState) {
                 s.hapticsOn = v == "1"; s.prefs.putBool("haptics", s.hapticsOn)
             }
         }
+        item(key = "m") { SecHead("MAP", "マップ") }
+        item(key = "map") {
+            AppRow(s, 0, "MAP", "EDIT", "マップ編集", "ノードを好きな位置に追加・移動・削除", arrow = "▶") { s.haptic(); s.nav.go("map") }
+        }
         item(key = "w") { SecHead("WALLPAPER", "壁紙") }
         item(key = "wpick") {
             Box(Modifier.padding(bottom = 5.dp)) {

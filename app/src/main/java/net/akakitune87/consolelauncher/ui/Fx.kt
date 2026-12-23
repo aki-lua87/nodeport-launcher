@@ -55,7 +55,7 @@ private val EaseCam = CubicBezierEasing(.6f, 0f, .3f, 1f)
  */
 @Composable
 fun Hud(s: NodeState) {
-    val node = NODES[s.nav.current]!!
+    val node = (s.map.all[s.nav.current] ?: s.map.all["overview"]!!)
     val ctx = LocalContext.current
     val big = remember { runCatching { ctx.resources.getFont(R.font.oxanium) }.getOrNull() ?: Typeface.DEFAULT_BOLD }
     val monoTf = remember { runCatching { ctx.resources.getFont(R.font.jetbrains_mono) }.getOrNull() ?: Typeface.MONOSPACE }

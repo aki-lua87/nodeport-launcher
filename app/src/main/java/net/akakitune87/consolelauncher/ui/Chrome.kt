@@ -117,7 +117,7 @@ fun AppIcon(s: NodeState, a: App, size: Float, modifier: Modifier = Modifier, ra
 @Composable
 fun AddressBar(s: NodeState) {
     val nav = s.nav
-    val node = NODES[nav.current]!!
+    val node = (s.map.all[nav.current] ?: s.map.all["overview"]!!)
     val target = nav.pathOf(nav.current)
     var shown by remember { mutableStateOf(target) }
     var typing by remember { mutableStateOf(false) }
@@ -146,7 +146,7 @@ fun AddressBar(s: NodeState) {
         if (typing) Box(Modifier.padding(start = 2.dp).size(7.dp, 13.dp).background(N.ink))
         Spacer(Modifier.weight(1f))
         // 中の階層（フォルダの中身）は親の座標 ›フォルダ番号
-        val depth = if (node.id == "folder") "›" + (s.folders.indexOfFirst { it.id == nav.folderId } + 1).toString().padStart(2, '0') else ""
+        val depth = if (node.id == "folder") "›" + (s.folders.indexOfFirst { it.id == nav.folderId } + 1).toString().padStart(2, '0') else if (node.id == "map") "›MAP" else ""
         BasicText("[${sgn(node.x)},${sgn(-node.y)}]$depth", style = mono(9f, N.muted).copy(shadow = null), modifier = Modifier.padding(start = 8.dp))
     }
 }

@@ -133,7 +133,7 @@ fun PageHead(en: String, jp: String, sub: String, count: String? = null, align: 
 
 @Composable
 fun StubPage(s: NodeState, id: String) {
-    val n = NODES[id]!!
+    val n = s.map.all[id] ?: return
     val title = if (id == "folder") s.nav.curFolder()?.name ?: n.jp else n.jp
     Column(Modifier.fillMaxSize()) {
         PageHead("NODE://" + s.nav.pathOf(id).uppercase(), title, "NOT AVAILABLE")
